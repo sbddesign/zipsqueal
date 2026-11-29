@@ -1,0 +1,67 @@
+import Foundation
+
+/// A hotkey spec such as "option+space" or "ctrl+shift+f5", resolved to the
+/// Carbon virtual key code and modifier mask `RegisterEventHotKey` takes.
+/// Values come from Carbon's Events.h; kept here so parsing stays testable
+/// without Carbon.
+public struct HotkeySpec: Equatable, Sendable, CustomStringConvertible {
+    public let keyCode: UInt32
+    public let modifiers: UInt32
+    public let description: String
+
+    public static let `default` = try! HotkeySpec.parse("option+space")
+
+    // Carbon modifier bits (Events.h).
+    public static let cmdKey: UInt32 = 0x0100
+    public static let shiftKey: UInt32 = 0x0200
+    public static let optionKey: UInt32 = 0x0800
+    public static let controlKey: UInt32 = 0x1000
+
+    public enum ParseError: Error, Equatable {
+        case unknownToken(String)
+        case noKey
+        case twoKeys
+        case noModifier
+    }
+
+    /// Requires at least one modifier: a bare key would swallow normal typing.
+    public static func parse(_ spec: String) throws -> HotkeySpec {
+        var mods: UInt32 = 0
+        var key: UInt32?
+        let tokens = spec.lowercased().split(separator: "+").map { $0.trimmingCharacters(in: .whitespaces) }
+        for t in tokens {
+            switch t {
+            case "cmd", "command": mods |= cmdKey
+            case "shift": mods |= shiftKey
+            case "opt", "option", "alt": mods |= optionKey
+            case "ctrl", "control": mods |= controlKey
+            default:
+                guard let code = keyCodes[t] else { throw ParseError.unknownToken(t) }
+                if key != nil { throw ParseError.twoKeys }
+                key = code
+            }
+        }
+        guard let key else { throw ParseError.noKey }
+        guard mods != 0 else { throw ParseError.noModifier }
+        return HotkeySpec(keyCode: key, modifiers: mods, description: tokens.joined(separator: "+"))
+    }
+
+    // ANSI virtual key codes (Events.h kVK_*).
+    static let keyCodes: [String: UInt32] = {
+        var m: [String: UInt32] = [
+            "space": 49, "return": 36, "enter": 36, "tab": 48, "escape": 53, "esc": 53,
+            "`": 50, "grave": 50,
+            "f1": 122, "f2": 120, "f3": 99, "f4": 118, "f5": 96, "f6": 97,
+            "f7": 98, "f8": 100, "f9": 101, "f10": 109, "f11": 103, "f12": 111,
+            "0": 29, "1": 18, "2": 19, "3": 20, "4": 21, "5": 23, "6": 22, "7": 26, "8": 28, "9": 25,
+        ]
+        let letters: [(String, UInt32)] = [
+            ("a", 0), ("s", 1), ("d", 2), ("f", 3), ("h", 4), ("g", 5), ("z", 6), ("x", 7),
+            ("c", 8), ("v", 9), ("b", 11), ("q", 12), ("w", 13), ("e", 14), ("r", 15),
+            ("y", 16), ("t", 17), ("o", 31), ("u", 32), ("i", 34), ("p", 35), ("l", 37),
+            ("j", 38), ("k", 40), ("n", 45), ("m", 46),
+        ]
+        for (k, v) in letters { m[k] = v }
+        return m
+    }()
+}

@@ -1,0 +1,187 @@
+import AppKit
+import ApplicationServices
+
+/// Thin wrapper over AXUIElement. Every call can fail (app busy, element gone,
+/// no permission); failures read as nil.
+struct AXElement: @unchecked Sendable {
+    let ref: AXUIElement
+
+    static func app(_ pid: pid_t) -> AXElement { AXElement(ref: AXUIElementCreateApplication(pid)) }
+    static var systemWide: AXElement { AXElement(ref: AXUIElementCreateSystemWide()) }
+
+    func attr(_ name: String) -> CFTypeRef? {
+        var v: CFTypeRef?
+        return AXUIElementCopyAttributeValue(ref, name as CFString, &v) == .success ? v : nil
+    }
+
+    func string(_ name: String) -> String? {
+        guard let s = attr(name) as? String else { return nil }
+        let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.isEmpty ? nil : t
+    }
+
+    func bool(_ name: String) -> Bool? { (attr(name) as? NSNumber)?.boolValue }
+
+    func element(_ name: String) -> AXElement? {
+        guard let v = attr(name), CFGetTypeID(v) == AXUIElementGetTypeID() else { return nil }
+        return AXElement(ref: v as! AXUIElement)
+    }
+
+    func elements(_ name: String) -> [AXElement] {
+        guard let arr = attr(name) as? [AnyObject] else { return [] }
+        return arr.compactMap {
+            CFGetTypeID($0) == AXUIElementGetTypeID() ? AXElement(ref: $0 as! AXUIElement) : nil
+        }
+    }
+
+    var role: String { string(kAXRoleAttribute) ?? "?" }
+    var subrole: String? { string(kAXSubroleAttribute) }
+    var children: [AXElement] { elements(kAXChildrenAttribute) }
+
+    var actions: [String] {
+        var names: CFArray?
+        guard AXUIElementCopyActionNames(ref, &names) == .success else { return [] }
+        return (names as? [String]) ?? []
+    }
+
+    @discardableResult
+    func set(_ name: String, _ value: CFTypeRef) -> AXError {
+        AXUIElementSetAttributeValue(ref, name as CFString, value)
+    }
+
+    @discardableResult
+    func perform(_ action: String) -> AXError {
+        AXUIElementPerformAction(ref, action as CFString)
+    }
+
+    /// The text a person would call this element by. AX apps put it in
+    /// different places: title, description, a linked title element, help,
+    /// placeholder, or (for links and static text) the value.
+    var label: String? {
+        if let t = string(kAXTitleAttribute) { return t }
+        if let d = string(kAXDescriptionAttribute) { return d }
+        if let te = element(kAXTitleUIElementAttribute), let t = te.string(kAXValueAttribute) ?? te.string(kAXTitleAttribute) {
+            return t
+        }
+        if let p = string(kAXPlaceholderValueAttribute) { return p }
+        if let h = string(kAXHelpAttribute) { return h }
+        if ["AXLink", "AXStaticText", "AXMenuButton", "AXPopUpButton"].contains(role),
+           let v = string(kAXValueAttribute), v.count <= 80 {
+            return v
+        }
+        // Electron/Chromium: an unlabeled button often wraps one static text child.
+        if role == "AXButton", let kid = children.first(where: { $0.role == "AXStaticText" }),
+           let v = kid.string(kAXValueAttribute), v.count <= 80 {
+            return v
+        }
+        return nil
+    }
+
+    static func == (a: AXElement, b: AXElement) -> Bool { CFEqual(a.ref, b.ref) }
+}
+
+/// Roles a person edits text in. Web content uses AXTextArea/AXTextField for
+/// inputs and contenteditable; AXComboBox is the URL bar in Chromium.
+let textInputRoles: Set<String> = ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"]
+
+struct AXNode: @unchecked Sendable {
+    let element: AXElement
+    let role: String
+    let subrole: String?
+    let label: String?
+    let actions: [String]
+    let depth: Int
+
+    var pressable: Bool { actions.contains(kAXPressAction) }
+    var isTextInput: Bool {
+        textInputRoles.contains(role) || subrole == "AXSearchField"
+    }
+}
+
+/// Everything a command needs from the front app, taken once per utterance
+/// while the key is held.
+struct AXSnapshot: @unchecked Sendable {
+    let app: NSRunningApplication?
+    let window: AXElement?
+    let windowTitles: [(title: String, element: AXElement)]
+    let nodes: [AXNode]
+    let truncated: Bool
+    let elapsedMs: Double
+
+    var pressables: [AXNode] { nodes.filter { $0.pressable && $0.label != nil } }
+    var textInputs: [AXNode] { nodes.filter(\.isTextInput) }
+
+    static let maxNodes = 4000
+    static let maxDepth = 60
+
+    static func take(app: NSRunningApplication?) -> AXSnapshot {
+        let start = DispatchTime.now()
+        guard let app else {
+            return AXSnapshot(app: nil, window: nil, windowTitles: [], nodes: [], truncated: false, elapsedMs: 0)
+        }
+        let axApp = AXElement.app(app.processIdentifier)
+        let windows = axApp.elements(kAXWindowsAttribute)
+        let titles = windows.compactMap { w in w.string(kAXTitleAttribute).map { (title: $0, element: w) } }
+        let window = axApp.element(kAXFocusedWindowAttribute) ?? axApp.element(kAXMainWindowAttribute) ?? windows.first
+        var nodes: [AXNode] = []
+        var truncated = false
+        if let window {
+            truncated = walk(window, depth: 0, into: &nodes)
+        }
+        let ms = Double(DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1e6
+        return AXSnapshot(app: app, window: window, windowTitles: titles, nodes: nodes, truncated: truncated, elapsedMs: ms)
+    }
+
+    /// Depth-first, so `nodes` is in tree (roughly reading/tab) order.
+    /// Returns true if a limit cut the walk short.
+    private static func walk(_ el: AXElement, depth: Int, into nodes: inout [AXNode]) -> Bool {
+        if nodes.count >= maxNodes || depth > maxDepth { return true }
+        nodes.append(AXNode(element: el, role: el.role, subrole: el.subrole, label: el.label,
+                            actions: el.actions, depth: depth))
+        var cut = false
+        for kid in el.children {
+            if walk(kid, depth: depth + 1, into: &nodes) { cut = true }
+            if nodes.count >= maxNodes { return true }
+        }
+        return cut
+    }
+}
+
+enum AXFlags {
+    /// Ask Chromium/Electron to build its full accessibility tree. Electron
+    /// reads AXManualAccessibility; Chromium reads AXEnhancedUserInterface
+    /// (which also disables window animations, a known side effect window
+    /// managers complain about). Returns each attribute's AXError.
+    static func enable(pid: pid_t) -> (manual: AXError, enhanced: AXError) {
+        let app = AXElement.app(pid)
+        let m = app.set("AXManualAccessibility", kCFBooleanTrue)
+        let e = app.set("AXEnhancedUserInterface", kCFBooleanTrue)
+        return (m, e)
+    }
+
+    /// Chromium and Electron apps ship a "<Name> Framework.framework"
+    /// ("Electron Framework", "Brave Browser Framework"). Native apps don't.
+    static func isChromiumFamily(_ app: NSRunningApplication) -> Bool {
+        guard let url = app.bundleURL?.appendingPathComponent("Contents/Frameworks"),
+              let names = try? FileManager.default.contentsOfDirectory(atPath: url.path) else { return false }
+        return names.contains { $0.hasSuffix(" Framework.framework") }
+    }
+}
+
+extension AXError {
+    var name: String {
+        switch self {
+        case .success: "success"
+        case .attributeUnsupported: "attributeUnsupported"
+        case .actionUnsupported: "actionUnsupported"
+        case .apiDisabled: "apiDisabled (no Accessibility permission)"
+        case .cannotComplete: "cannotComplete"
+        case .illegalArgument: "illegalArgument"
+        case .invalidUIElement: "invalidUIElement"
+        case .noValue: "noValue"
+        case .notImplemented: "notImplemented"
+        case .failure: "failure"
+        default: "AXError(\(rawValue))"
+        }
+    }
+}
