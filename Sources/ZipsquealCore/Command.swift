@@ -103,12 +103,17 @@ public enum CommandParser {
 /// addresses would eat real commands ("click example.com") and real
 /// dictation ("thank you").
 public enum Hallucination {
-    /// Distinctive fragments, filtered in both modes. Nobody dictates these.
+    /// Distinctive names from observed artifacts, filtered in both modes.
     static let fragments: [String] = [
         "zeoranger",                // "Subs by www.zeoranger.co.uk"
         "beadaholique",             // "Go to www.beadaholique.com to purchase beading supplies"
-        "subs by", "subtitles by", "captions by", // credit lines in whisper's training data (general)
     ]
+
+    /// A whole subtitle-credit line: "Subs by www.zeoranger.co.uk",
+    /// "Subtitles by the Amara.org community". The credit must open the
+    /// utterance and name a site or Amara, so ordinary speech that merely
+    /// contains "captions by" ("please enable captions by default") is kept.
+    static let creditLine = #"^\s*(subs|subtitles|captions|subtitled|captioned)\s+by\s+(\S*\.\S+|the\s+amara)"#
 
     /// Whole transcripts that are never a command. Command mode only:
     /// there they would be no-match anyway, so this just keeps the readout
@@ -121,6 +126,7 @@ public enum Hallucination {
     public static func isLikely(_ transcript: String, inCommandMode: Bool = true) -> Bool {
         let lower = transcript.lowercased()
         if fragments.contains(where: lower.contains) { return true }
+        if lower.range(of: creditLine, options: .regularExpression) != nil { return true }
         return inCommandMode && commandModeExact.contains(Normalize.words(transcript))
     }
 }

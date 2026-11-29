@@ -117,6 +117,23 @@ final class CommandParserTests: XCTestCase {
         XCTAssertEqual(CommandParser.parse("Go to www.beadaholique.com to purchase beading supplies", appNames: apps), .empty)
     }
 
+    func testOrdinarySpeechMentioningCaptionsSurvives() {
+        // Review of 54bfcd5: a bare "captions by" match emptied these.
+        let s = "please enable captions by default"
+        XCTAssertEqual(CommandParser.parse("type " + s, appNames: apps), .type(text: s))
+        XCTAssertEqual(CommandParser.dictation(s), .dictation(text: s))
+        XCTAssertEqual(CommandParser.dictation("Captions by default are on."), .dictation(text: "Captions by default are on."))
+        XCTAssertEqual(CommandParser.dictation("subs by the end of the week"), .dictation(text: "subs by the end of the week"))
+    }
+
+    func testCreditLinesAreDropped() {
+        // Observed in run 1, and whisper's best-known general one.
+        for t in ["Subs by www.zeoranger.co.uk", "Subtitles by the Amara.org community", "Captions by example.tv"] {
+            XCTAssertEqual(CommandParser.parse(t), .empty, t)
+            XCTAssertEqual(CommandParser.dictation(t), .empty, t)
+        }
+    }
+
     func testDictationKeepsCommonPhrases() {
         // With the dictation key held, these are what the speaker meant.
         XCTAssertEqual(CommandParser.dictation("Thank you."), .dictation(text: "Thank you."))
