@@ -22,6 +22,9 @@ Commands (Option+Space):
 | `next field` / `previous field` | moves focus to the next / previous text input |
 | `escape` (or `cancel`) | sends the Esc key to the front app |
 | `unfocus` (or `defocus`) | takes focus out of the current text field, if the app allows it through AX; otherwise logs `unsupported`, so try `escape` |
+| `show numbers` (or `numbers`) | draws a numbered badge on every button, link and text field in the front window |
+| `pick <N>` ("pick 12", "pick twelve") | presses that numbered element, or focuses it if it's a text field, then hides the numbers |
+| `hide numbers` | hides them; so do the Esc key and saying "escape" while they're shown |
 | `type <text>` | types the text |
 | anything else | nothing; the readout says `no-match` and suggests the command that would have worked |
 
@@ -87,4 +90,5 @@ For a real before/after, run `axdump` while the menu app is **not** running and 
 - While one command is being transcribed and run, a new press is refused (the readout says "Busy"). That way the focus captured at the press is always current.
 - `switch to` only reaches apps that are already running.
 - Electron apps (Signal, Obsidian, Hermes) build their accessibility tree a while after the flag is set. zipsqueal sets the flag on each launch and activation, and if a key press finds only the bare window shell (under 40 elements), it sets the flag again and waits up to 1.5 s for the tree while you talk. The log records that wait as `refillMs`.
+- Number hints come from the AX tree, so elements AX doesn't expose get no number (a mouse grid or OCR is the fallback for those). While numbers are shown, the Esc key closes them and doesn't reach the app. They also close when another app comes to the front. A number that doesn't exist leaves them up so you can try again.
 - zipsqueal sets the Chromium/Electron accessibility flags (`AXManualAccessibility`, `AXEnhancedUserInterface`) on each Chromium-family app the first time it comes to the front. `AXEnhancedUserInterface` is known to turn off window animations in that app until it restarts.

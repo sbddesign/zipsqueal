@@ -16,6 +16,12 @@ public enum Command: Equatable, Sendable {
     case type(text: String)
     /// Speech while the dictation key was held: typed as is.
     case dictation(text: String)
+    /// "show numbers": draw the numbered hint overlay on the front window.
+    case showNumbers
+    /// "hide numbers".
+    case hideNumbers
+    /// "pick 12": press (or focus) the element with that hint number.
+    case pick(Int)
     /// Speech that is not a command. Nothing happens; the readout says so.
     case noMatch(text: String)
     /// Silence, whisper's non-speech markers or known hallucinations.
@@ -48,6 +54,14 @@ public enum CommandParser {
         ["unfocus"]: .unfocus,
         ["defocus"]: .unfocus,
         ["blur"]: .unfocus,
+        ["show", "numbers"]: .showNumbers,
+        ["numbers"]: .showNumbers,
+        ["show", "hints"]: .showNumbers,
+        ["hints"]: .showNumbers,
+        ["hide", "numbers"]: .hideNumbers,
+        ["hide", "hints"]: .hideNumbers,
+        ["close", "numbers"]: .hideNumbers,
+        ["no", "numbers"]: .hideNumbers,
     ]
 
     /// A lone app name has to match this well to count as "switch to".
@@ -69,6 +83,14 @@ public enum CommandParser {
         if words.first == "type" {
             let text = Normalize.dropLeadingVerb(from: cleaned)
             return text.isEmpty ? .empty : .type(text: text)
+        }
+
+        // "pick 12" / "pick twelve" / "number 7".
+        if let first = words.first, ["pick", "number"].contains(first) {
+            guard let n = NumberWords.parse(Array(words.dropFirst())), n > 0 else {
+                return .noMatch(text: cleaned)
+            }
+            return .pick(n)
         }
 
         for verb in verbs where words.starts(with: verb.words) {

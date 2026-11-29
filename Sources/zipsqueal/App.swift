@@ -13,6 +13,11 @@ final class AppController: NSObject, NSApplicationDelegate {
     private let dictationSpec: HotkeySpec
     private let usePrompt: Bool
     private var hotkeys: [HotKey] = []
+    /// Hint overlay ("show numbers"). `overlay` and `escHotkey` are main
+    /// thread; `hints` is what "pick N" acts on and lives on `work`.
+    private let overlay = HintOverlay()
+    private var escHotkey: HotKey?
+    private var hints: HintSet?
     private var statusItem: NSStatusItem!
     private var statusLine: NSMenuItem!
     private let panel = ReadoutPanel()
@@ -86,6 +91,17 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
         Actions.runningApps().forEach(flagIfChromium)
 
+        // Numbers are drawn over one app's window: close them when another
+        // app comes to the front.
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            guard let self, let pid = self.overlay.pid,
+                  let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                  app.processIdentifier != pid else { return }
+            self.work.async { self.dropHints() }
+        }
+
         setStatus("Loading model…")
         work.async {
             do {
@@ -118,6 +134,72 @@ final class AppController: NSObject, NSApplicationDelegate {
             flagLog[pid] = summary
             log.note("ax-flag \(app.bundleIdentifier ?? "?") pid=\(pid) \(AXFlags.electronVersion(app).map { "electron=\($0) " } ?? "")\(summary)")
         }
+    }
+
+    /// Runs on `work`. Hint commands are handled here because they share
+    /// the overlay state; everything else goes to `Actions`.
+    private func runOnWork(_ cmd: Command, _ snap: AXSnapshot, _ r: inout ActionRecord) {
+        switch cmd {
+        case .showNumbers:
+            guard let h = HintSet.build(from: snap) else {
+                r.result = "no-match: nothing to number in the front window"
+                return
+            }
+            hints = h
+            r.matched = "\(h.items.count) numbers in \(h.appName)"
+            r.method = "overlay"
+            r.result = "ok"
+            DispatchQueue.main.async { self.showOverlay(h) }
+        case .hideNumbers:
+            r.result = hints == nil ? "skipped: no numbers shown" : "ok"
+            r.method = "overlay"
+            dropHints()
+        case let .pick(n):
+            guard let h = hints else {
+                r.result = "no-match: no numbers shown; say \"show numbers\" first"
+                return
+            }
+            // Numbers belong to the app they were drawn on.
+            guard h.pid == snap.app?.processIdentifier else {
+                r.result = "cancelled: front app changed since the numbers were shown; nothing pressed"
+                dropHints()
+                return
+            }
+            h.pick(n, &r)
+            // A wrong number leaves the overlay up for another try.
+            if !r.result.hasPrefix("no-match") { dropHints() }
+        case .escape where hints != nil:
+            // With numbers up, "escape" closes them instead of sending Esc.
+            r.result = "ok"
+            r.method = "overlay closed"
+            dropHints()
+        default:
+            Actions.run(cmd, snapshot: snap, record: &r)
+        }
+    }
+
+    /// On `work`: forget the hints and take the overlay down.
+    private func dropHints() {
+        hints = nil
+        DispatchQueue.main.async { self.hideOverlay() }
+    }
+
+    private func showOverlay(_ h: HintSet) {
+        overlay.show(h)
+        if escHotkey == nil {
+            do {
+                escHotkey = try HotKey(HotkeySpec.escapeKey, id: 3, onPress: { [weak self] in
+                    self?.work.async { self?.dropHints() }
+                }, onRelease: {})
+            } catch {
+                log.note("esc hotkey unavailable while numbers are shown: \(error)")
+            }
+        }
+    }
+
+    private func hideOverlay() {
+        overlay.hide()
+        escHotkey = nil // unregisters, so Esc reaches apps again
     }
 
     private func setStatus(_ s: String) { statusLine.title = s }
@@ -213,7 +295,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             r.timings.snapshotElements = snap.nodes.count
             r.timings.refillMs = snap.refillMs.map(round1)
             r.timings.releaseToTranscriptMs = round1(tText)
-            Actions.run(cmd, snapshot: snap, record: &r)
+            self.runOnWork(cmd, snap, &r)
             r.timings.releaseToActionMs = round1(ms(since: releasedAt))
             DispatchQueue.main.async {
                 self.busy = false

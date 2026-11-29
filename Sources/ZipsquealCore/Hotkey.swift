@@ -28,6 +28,10 @@ public struct HotkeySpec: Equatable, Sendable, CustomStringConvertible {
         case noModifier
     }
 
+    /// Bare Esc, registered only while the hint overlay is up so that the
+    /// Esc key closes it. Bypasses `parse`, which demands a modifier.
+    public static let escapeKey = HotkeySpec(keyCode: 53, modifiers: 0, description: "esc")
+
     /// Requires at least one modifier: a bare key would swallow normal typing.
     public static func parse(_ spec: String) throws -> HotkeySpec {
         var mods: UInt32 = 0

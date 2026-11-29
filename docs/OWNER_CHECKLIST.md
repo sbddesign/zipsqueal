@@ -93,6 +93,19 @@ Suggested buttons. Use whatever is really on screen:
 - **cmux:** a tab or workspace name
 - **Terminal:** expect little to press. "type ls" is the real test here.
 
+Number hints, in Brave, Buzz and Hermes (about 5 min):
+
+| # | Say | Expect |
+|---|---|---|
+| H1 | "show numbers" | yellow numbers appear on the buttons, links and fields of the front window. The app keeps focus: typing on the keyboard still goes to it |
+| H2 | "pick *<a number on a button>*" | that button is pressed, and the numbers go away |
+| H3 | "show numbers", then "pick *<a number on a text field>*" | the cursor goes into that field |
+| H4 | "show numbers", then press the **Esc key** | the numbers go away |
+| H5 | "show numbers", then click another app | the numbers go away |
+| H6 | "show numbers", then "pick 999" | the readout says `no number 999`, and the numbers stay up |
+
+Mark whether the numbers sit on the right elements, and note any element you wanted that had no number.
+
 Two safety checks. Run them once, in any app with text fields. Use something disposable, like two new TextEdit documents side by side:
 
 | # | Do | Expect |
