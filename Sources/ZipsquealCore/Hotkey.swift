@@ -10,6 +10,10 @@ public struct HotkeySpec: Equatable, Sendable, CustomStringConvertible {
     public let description: String
 
     public static let `default` = try! HotkeySpec.parse("option+space")
+    /// Dictation. Picked to avoid what is taken on the owner's Mac (checked
+    /// 2026-11-29): Handy's option+space and option+shift+space, and macOS's
+    /// input-source switching on ctrl+space and ctrl+option+space.
+    public static let defaultDictation = try! HotkeySpec.parse("ctrl+option+d")
 
     // Carbon modifier bits (Events.h).
     public static let cmdKey: UInt32 = 0x0100

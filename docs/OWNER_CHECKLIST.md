@@ -49,6 +49,7 @@ open build/Zipsqueal.app
 - [ ] macOS asks for Accessibility for Zipsqueal. Grant it.
 - [ ] Quit Zipsqueal (menu bar `zsq` › Quit) and open it again.
 - [ ] Hold Option+Space and say anything. macOS asks for Microphone. Allow it.
+- [ ] Ctrl+Option+D is the dictation key. If something else on your Mac already uses it, the readout says the hotkey failed. In that case relaunch with `--dictation-hotkey <other>`.
 - [ ] The readout in the top right corner says "zipsqueal ready". The `zsq` menu says "Ready: hold option+space".
 
 If the readout says the hotkey failed, or Handy also reacts when you hold Option+Space, Handy still has the key. Quit Handy and relaunch Zipsqueal.
@@ -73,7 +74,11 @@ Run every line below in each app. Bring the app to the front yourself (click it)
 | 6 | click into a text field, then "next field" | focus moves to the next input |
 | 7 | "previous field" | focus moves back |
 | 8 | in a text field: "type hello from zipsqueal" | the text appears |
-| 9 | in a text field, say a normal sentence | the sentence is typed |
+| 9 | in a text field, **hold Ctrl+Option+D** and say a normal sentence | the sentence is typed |
+| 10 | in a text field, hold Option+Space and say a normal sentence | **nothing is typed**; the readout says `no-match` |
+| 11 | in a text field, say just "Terminal" (no "go to") | Terminal comes to the front, and nothing is typed in the field |
+| 12 | in a text field: "unfocus" | the cursor leaves the field, or the readout says `unsupported … try "escape"` |
+| 13 | "escape" | the app reacts to Esc (closes a popup, clears a search, etc.) |
 
 Suggested buttons. Use whatever is really on screen:
 
@@ -89,8 +94,8 @@ Two safety checks. Run them once, in any app with text fields. Use something dis
 
 | # | Do | Expect |
 |---|---|---|
-| S1 | Click into document A. Hold Option+Space, say "type focus test", and **while still holding**, click into document B. Then release. | The readout says `cancelled: focus moved …`. Nothing is typed in either document. |
-| S1b | Say a long sentence into document A and release. **Right away**, before the readout shows the result, press Option+Space again. | The readout says `Busy: … Not listening`, and nothing from the second press is recorded or typed. The first sentence lands in A only. |
+| S1 | Click into document A. Hold Ctrl+Option+D, say "focus test", and **while still holding**, click into document B. Then release. | The readout says `cancelled: focus moved …`. Nothing is typed in either document. |
+| S1b | Hold Ctrl+Option+D, say a long sentence into document A, and release. **Right away**, before the readout shows the result, press Option+Space again. | The readout says `Busy: … Not listening`, and nothing from the second press is recorded or typed. The first sentence lands in A only. |
 | S2 | Find a screen with two buttons of the same name (for example two "Remove" or "Delete" buttons in a list), and say "click remove". | The readout says `ambiguous: 2 matches …`. Nothing is pressed. |
 
 Then fill in the numbers:
