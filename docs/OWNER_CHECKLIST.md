@@ -103,6 +103,9 @@ Number hints, in Brave, Buzz and Hermes (about 5 min):
 | H4 | "show numbers", then press the **Esc key** | the numbers go away |
 | H5 | "show numbers", then click another app | the numbers go away |
 | H6 | "show numbers", then "pick 999" | the readout says `no number 999`, and the numbers stay up |
+| H7 | Open two Brave windows, A and B, both on a harmless page. In A: "show numbers". Click window B (same app), then "pick 1" | the readout says `cancelled: a different window is in front now`, and nothing is pressed in either window |
+| H8 | "show numbers". Hold Option+Space, say "pick 1", release, and press the **Esc key** at once, before the readout shows the result | the readout says `cancelled: numbers were dismissed`, and nothing is pressed |
+| H9 | "show numbers", scroll the page, then "pick *<a number>*" | the readout says `cancelled: the element moved …`, and nothing is pressed |
 
 Mark whether the numbers sit on the right elements, and note any element you wanted that had no number.
 

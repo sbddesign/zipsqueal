@@ -86,10 +86,33 @@ public enum NumberWords {
         "twenty": 20, "thirty": 30, "forty": 40, "fourty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90,
     ]
 
-    /// Parses normalized words (from `Normalize.words`) as one number in
-    /// 0...999. Returns nil if any word isn't part of a number.
+    /// Parses the text after "pick" as exactly one number: plain digits
+    /// ("12", optionally "number 12"), or number words with spaces or
+    /// hyphens, with one trailing sentence mark allowed. Signs, decimals,
+    /// separators and anything else make it nil, so "-2" or "2.5" never
+    /// selects a control.
+    public static func parseSpoken(_ text: String) -> Int? {
+        var t = text.trimmingCharacters(in: .whitespaces)
+        if let last = t.last, ".!?".contains(last) { t.removeLast() }
+        let lower = t.lowercased()
+        let body = lower.hasPrefix("number ") ? String(lower.dropFirst(7)) : lower
+        if body.range(of: #"^[0-9]{1,3}$"#, options: .regularExpression) != nil { return Int(body) }
+        guard body.range(of: #"^[a-z]+([ -][a-z]+)*$"#, options: .regularExpression) != nil else { return nil }
+        return parse(body.split(whereSeparator: { $0 == " " || $0 == "-" }).map(String.init))
+    }
+
+    /// Parses words as one number in 0...999. Returns nil if any word isn't
+    /// part of a number or the words don't form one number. "and" is only
+    /// allowed straight after "hundred" ("one hundred and five").
     public static func parse(_ words: [String]) -> Int? {
-        let w = words.filter { $0 != "and" && $0 != "number" }
+        var w: [String] = []
+        for (i, word) in words.enumerated() {
+            if word == "and" {
+                guard i > 0, words[i - 1] == "hundred", i + 1 < words.count else { return nil }
+                continue
+            }
+            w.append(word)
+        }
         guard !w.isEmpty else { return nil }
         if w.count == 1, let n = Int(w[0]) { return n >= 0 ? n : nil }
         // "1 2" from a split transcript is not twelve; only words below.
@@ -115,4 +138,69 @@ public enum NumberWords {
         total += current
         return sawAny && total <= 999 ? total : nil
     }
+}
+
+/// Which hint set is live. The Esc key and app switches invalidate it
+/// straight from the main thread, without queueing behind a pending
+/// transcription on the work queue, and `pick` checks it immediately before
+/// pressing. Thread-safe.
+public final class HintGeneration: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+
+    public init() {}
+
+    /// Starts a new hint set and returns its generation.
+    public func next() -> Int { lock.withLock { value += 1; return value } }
+
+    /// Dismisses whatever set is live.
+    public func invalidate() { lock.withLock { value += 1 } }
+
+    public func isCurrent(_ generation: Int) -> Bool { lock.withLock { value == generation } }
+}
+
+/// Live checks before "pick N" presses anything.
+public enum PickCheck: Equatable, Sendable {
+    case ok
+    /// Esc, "hide numbers" or an app switch dismissed the numbers.
+    case dismissed
+    /// Another app is in front now.
+    case appChanged
+    /// Same app, but a different window is focused (window B in front of A).
+    case windowChanged
+    /// The target is gone or no longer where its number was drawn
+    /// (scrolled, re-laid out).
+    case targetMoved
+
+    public var reason: String {
+        switch self {
+        case .ok: "ok"
+        case .dismissed: "numbers were dismissed"
+        case .appChanged: "another app is in front now"
+        case .windowChanged: "a different window is in front now"
+        case .targetMoved: "the element moved or disappeared since the numbers were drawn"
+        }
+    }
+}
+
+/// - Parameters:
+///   - stillCurrent: `HintGeneration.isCurrent` for the set being picked from.
+///   - hintWindow / liveWindow: the window the numbers were drawn on, and
+///     the app's focused window now. Generic so tests need no AX.
+///   - hintFrame / liveFrame: the target's frame when numbered, and now.
+public func pickCheck<W: Equatable>(
+    stillCurrent: Bool,
+    hintPID: Int32, livePID: Int32?,
+    hintWindow: W, liveWindow: W?,
+    hintFrame: AXRect, liveFrame: AXRect?,
+    tolerance: Double = 2
+) -> PickCheck {
+    guard stillCurrent else { return .dismissed }
+    guard livePID == hintPID else { return .appChanged }
+    guard let liveWindow, liveWindow == hintWindow else { return .windowChanged }
+    guard let f = liveFrame,
+          abs(f.x - hintFrame.x) <= tolerance, abs(f.y - hintFrame.y) <= tolerance,
+          abs(f.width - hintFrame.width) <= tolerance, abs(f.height - hintFrame.height) <= tolerance
+    else { return .targetMoved }
+    return .ok
 }

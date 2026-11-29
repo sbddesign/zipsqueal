@@ -19,31 +19,63 @@ extension AXElement {
 struct HintSet {
     let pid: pid_t
     let appName: String
+    /// The window the numbers were drawn on; "pick" requires it still focused.
+    let window: AXElement
     let windowFrame: AXRect
     /// number -> node
     let targets: [Int: AXNode]
+    /// number -> the target's unclipped frame when it was numbered.
+    let frames: [Int: AXRect]
     let items: [HintLayout.Item]
+    /// `HintGeneration` value this set was drawn under.
+    let generation: Int
 
     /// Pressables and text inputs of the snapshot's front window, numbered
     /// in reading order. Nil when there is nothing to number.
-    static func build(from s: AXSnapshot) -> HintSet? {
+    static func build(from s: AXSnapshot, generation: Int) -> HintSet? {
         guard let app = s.app, let window = s.window, let wf = window.frame else { return nil }
         let nodes = s.nodes.filter { $0.pressable || $0.isTextInput }
-        let items = HintLayout.number(frames: nodes.map(\.element.frame), window: wf)
+        let raw = nodes.map(\.element.frame)
+        let items = HintLayout.number(frames: raw, window: wf)
         guard !items.isEmpty else { return nil }
-        var targets: [Int: AXNode] = [:]
-        for it in items { targets[it.number] = nodes[it.index] }
-        return HintSet(pid: app.processIdentifier, appName: app.localizedName ?? "app",
-                       windowFrame: wf, targets: targets, items: items)
+        var targets: [Int: AXNode] = [:], frames: [Int: AXRect] = [:]
+        for it in items {
+            targets[it.number] = nodes[it.index]
+            frames[it.number] = raw[it.index]
+        }
+        return HintSet(pid: app.processIdentifier, appName: app.localizedName ?? "app", window: window,
+                       windowFrame: wf, targets: targets, frames: frames, items: items, generation: generation)
     }
 
-    /// Text inputs are focused, everything else is pressed.
-    func pick(_ n: Int, _ r: inout ActionRecord) {
-        guard let node = targets[n] else {
+    /// Text inputs are focused, everything else is pressed. Everything is
+    /// re-checked live first: the numbers must not have been dismissed, and
+    /// the same app, the same window and the target at the same place must
+    /// still be in front. Returns false when the set is stale and should be
+    /// dropped.
+    func pick(_ n: Int, live: HintGeneration, _ r: inout ActionRecord) -> Bool {
+        guard let node = targets[n], let hinted = frames[n] else {
             r.result = "no-match: no number \(n) (1–\(items.count) shown)"
-            return
+            return true
         }
         r.matched = "#\(n) \(node.role.replacingOccurrences(of: "AX", with: "")) \(node.label ?? "(unlabeled)")"
+        func check() -> PickCheck {
+            let pidNow = Actions.focusedApp()?.processIdentifier
+            let windowNow = pidNow.flatMap { AXElement.app($0).element(kAXFocusedWindowAttribute) }
+            return pickCheck(stillCurrent: live.isCurrent(generation), hintPID: pid, livePID: pidNow,
+                             hintWindow: window, liveWindow: windowNow,
+                             hintFrame: hinted, liveFrame: node.element.frame)
+        }
+        let c = check()
+        guard c == .ok else {
+            r.result = "cancelled: \(c.reason); nothing pressed, numbers hidden"
+            return false
+        }
+        // Last look at the dismiss token right before acting: the checks
+        // above take a few AX round trips, and Esc may land meanwhile.
+        guard live.isCurrent(generation) else {
+            r.result = "cancelled: \(PickCheck.dismissed.reason); nothing pressed"
+            return false
+        }
         if node.isTextInput {
             let err = node.element.set(kAXFocusedAttribute, kCFBooleanTrue)
             r.method = "AXFocused"
@@ -53,6 +85,7 @@ struct HintSet {
             r.method = "AXPress"
             r.result = err == .success ? "ok" : "failed: \(err.name)"
         }
+        return false // acted (or tried): the numbers are done either way
     }
 }
 

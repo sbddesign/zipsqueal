@@ -11,7 +11,7 @@ final class NumberWordsTests: XCTestCase {
         XCTAssertEqual(n("forty"), 40)
         XCTAssertEqual(n("one hundred and five"), 105)
         XCTAssertEqual(n("two hundred twelve"), 212)
-        XCTAssertEqual(n("number 7"), 7)
+        XCTAssertNil(n("number 7"), "\"number\" is the parser's verb, not part of a number")
     }
 
     func testWhisperHomophones() {
@@ -20,6 +20,31 @@ final class NumberWordsTests: XCTestCase {
         XCTAssertEqual(n("for"), 4)
         XCTAssertEqual(n("ate"), 8)
         XCTAssertEqual(n("won"), 1)
+    }
+
+    func testMalformedSpokenNumbersAreRejected() {
+        // Review of dc97dfe: these selected real controls.
+        XCTAssertNil(NumberWords.parseSpoken("twenty and thirteen"))
+        XCTAssertNil(NumberWords.parseSpoken("-2"))
+        XCTAssertNil(NumberWords.parseSpoken("+2"))
+        XCTAssertNil(NumberWords.parseSpoken("2.5"))
+        XCTAssertNil(NumberWords.parseSpoken("1,200"))
+        XCTAssertNil(NumberWords.parseSpoken("2 3"))
+        XCTAssertNil(NumberWords.parseSpoken("one hundred and"))
+        XCTAssertNil(NumberWords.parseSpoken("and five"))
+        XCTAssertNil(NumberWords.parseSpoken("1000"))
+        XCTAssertNil(NumberWords.parseSpoken("#2"))
+        XCTAssertEqual(CommandParser.parse("pick twenty and thirteen"), .noMatch(text: "pick twenty and thirteen"))
+        XCTAssertEqual(CommandParser.parse("pick -2"), .noMatch(text: "pick -2"))
+    }
+
+    func testSupportedSpokenForms() {
+        XCTAssertEqual(NumberWords.parseSpoken("twenty-three"), 23)
+        XCTAssertEqual(NumberWords.parseSpoken("Twenty three."), 23)
+        XCTAssertEqual(NumberWords.parseSpoken("one hundred and five"), 105)
+        XCTAssertEqual(NumberWords.parseSpoken("12."), 12)
+        XCTAssertEqual(NumberWords.parseSpoken("number 7"), 7)
+        XCTAssertEqual(NumberWords.parseSpoken("to"), 2)
     }
 
     func testNotNumbers() {
@@ -95,5 +120,66 @@ final class HintLayoutTests: XCTestCase {
         let o = AXRect(x: 100, y: 50, width: 40, height: 20).cocoaOrigin(primaryScreenHeight: 900)
         XCTAssertEqual(o.x, 100)
         XCTAssertEqual(o.y, 830)
+    }
+}
+
+final class PickCheckTests: XCTestCase {
+    let f = AXRect(x: 100, y: 200, width: 60, height: 24)
+
+    func check(current: Bool = true, live pid: Int32? = 7, window: String? = "A", frame: AXRect?? = .none) -> PickCheck {
+        pickCheck(stillCurrent: current, hintPID: 7, livePID: pid, hintWindow: "A", liveWindow: window,
+                  hintFrame: f, liveFrame: frame ?? f)
+    }
+
+    func testAllGood() { XCTAssertEqual(check(), .ok) }
+
+    func testSecondWindowOfSameAppIsRefused() {
+        // Review case: numbers drawn on window A, window B of the same app
+        // (same pid) brought forward, then "pick 2".
+        XCTAssertEqual(check(window: "B"), .windowChanged)
+        XCTAssertEqual(check(window: nil), .windowChanged)
+    }
+
+    func testOtherApp() { XCTAssertEqual(check(live: 9), .appChanged) }
+
+    func testMovedOrGoneTarget() {
+        XCTAssertEqual(check(frame: AXRect(x: 100, y: 260, width: 60, height: 24)), .targetMoved)
+        XCTAssertEqual(check(frame: .some(nil)), .targetMoved)
+        XCTAssertEqual(check(frame: AXRect(x: 101, y: 201, width: 60, height: 24)), .ok, "sub-tolerance jitter")
+    }
+
+    func testDismissedWinsOverEverything() {
+        XCTAssertEqual(check(current: false, live: 9, window: "B"), .dismissed)
+    }
+
+    func testEscDuringPendingTranscriptionDismisses() {
+        // The work queue is busy transcribing "pick 2" for a set drawn at
+        // generation g. Esc arrives on another thread meanwhile. When the
+        // pick finally runs, it must see the set as dismissed.
+        let gen = HintGeneration()
+        let g = gen.next()
+        let work = DispatchQueue(label: "test.work")
+        let transcribing = DispatchSemaphore(value: 0)
+        let done = expectation(description: "pick ran")
+        var outcome: PickCheck?
+        work.async {
+            transcribing.wait() // "transcription" in progress
+            outcome = pickCheck(stillCurrent: gen.isCurrent(g), hintPID: 7, livePID: 7,
+                                hintWindow: "A", liveWindow: "A", hintFrame: self.f, liveFrame: self.f)
+            done.fulfill()
+        }
+        DispatchQueue.global().async {
+            gen.invalidate() // the Esc handler, not queued behind work
+            transcribing.signal()
+        }
+        wait(for: [done], timeout: 2)
+        XCTAssertEqual(outcome, .dismissed)
+    }
+
+    func testNewSetSupersedesOld() {
+        let gen = HintGeneration()
+        let a = gen.next(), b = gen.next()
+        XCTAssertFalse(gen.isCurrent(a))
+        XCTAssertTrue(gen.isCurrent(b))
     }
 }

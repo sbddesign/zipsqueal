@@ -18,6 +18,8 @@ final class AppController: NSObject, NSApplicationDelegate {
     private let overlay = HintOverlay()
     private var escHotkey: HotKey?
     private var hints: HintSet?
+    /// Dismisses hints from any thread without waiting for `work`.
+    private let hintGeneration = HintGeneration()
     private var statusItem: NSStatusItem!
     private var statusLine: NSMenuItem!
     private let panel = ReadoutPanel()
@@ -99,7 +101,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             guard let self, let pid = self.overlay.pid,
                   let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
                   app.processIdentifier != pid else { return }
-            self.work.async { self.dropHints() }
+            self.dismissHintsNow()
         }
 
         setStatus("Loading model…")
@@ -141,7 +143,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func runOnWork(_ cmd: Command, _ snap: AXSnapshot, _ r: inout ActionRecord) {
         switch cmd {
         case .showNumbers:
-            guard let h = HintSet.build(from: snap) else {
+            guard let h = HintSet.build(from: snap, generation: hintGeneration.next()) else {
                 r.result = "no-match: nothing to number in the front window"
                 return
             }
@@ -155,19 +157,16 @@ final class AppController: NSObject, NSApplicationDelegate {
             r.method = "overlay"
             dropHints()
         case let .pick(n):
-            guard let h = hints else {
+            guard let h = hints, hintGeneration.isCurrent(h.generation) else {
+                hints = nil
                 r.result = "no-match: no numbers shown; say \"show numbers\" first"
                 return
             }
-            // Numbers belong to the app they were drawn on.
-            guard h.pid == snap.app?.processIdentifier else {
-                r.result = "cancelled: front app changed since the numbers were shown; nothing pressed"
-                dropHints()
-                return
-            }
-            h.pick(n, &r)
-            // A wrong number leaves the overlay up for another try.
-            if !r.result.hasPrefix("no-match") { dropHints() }
+            // Live checks (app, window, target position, dismiss token)
+            // happen inside pick, immediately before pressing. A number that
+            // doesn't exist keeps the overlay up for another try.
+            let keep = h.pick(n, live: hintGeneration, &r)
+            if !keep { dropHints() }
         case .escape where hints != nil:
             // With numbers up, "escape" closes them instead of sending Esc.
             r.result = "ok"
@@ -180,16 +179,29 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     /// On `work`: forget the hints and take the overlay down.
     private func dropHints() {
+        hintGeneration.invalidate()
         hints = nil
         DispatchQueue.main.async { self.hideOverlay() }
     }
 
+    /// From the main thread (Esc key, app switch): dismiss at once. The
+    /// token flips before anything queued on `work` runs, so a pending
+    /// "pick" sees the set as dismissed.
+    private func dismissHintsNow() {
+        hintGeneration.invalidate()
+        hideOverlay()
+        work.async { self.hints = nil }
+    }
+
     private func showOverlay(_ h: HintSet) {
+        // Esc or an app switch may have dismissed this set between `work`
+        // building it and this main-thread hop.
+        guard hintGeneration.isCurrent(h.generation) else { return }
         overlay.show(h)
         if escHotkey == nil {
             do {
                 escHotkey = try HotKey(HotkeySpec.escapeKey, id: 3, onPress: { [weak self] in
-                    self?.work.async { self?.dropHints() }
+                    self?.dismissHintsNow()
                 }, onRelease: {})
             } catch {
                 log.note("esc hotkey unavailable while numbers are shown: \(error)")

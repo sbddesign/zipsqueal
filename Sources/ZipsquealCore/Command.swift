@@ -87,7 +87,12 @@ public enum CommandParser {
 
         // "pick 12" / "pick twelve" / "number 7".
         if let first = words.first, ["pick", "number"].contains(first) {
-            guard let n = NumberWords.parse(Array(words.dropFirst())), n > 0 else {
+            // Validate the raw text, not the normalized words: normalizing
+            // turns "-2" into "2" and "2.5" into "2 5".
+            // Only spaces, commas or colons may follow the verb: a "-" there
+            // is a sign.
+            let rest = cleaned.replacingOccurrences(of: #"^\s*(?i:pick|number)[\s,:]*"#, with: "", options: .regularExpression)
+            guard let n = NumberWords.parseSpoken(rest), n > 0 else {
                 return .noMatch(text: cleaned)
             }
             return .pick(n)
