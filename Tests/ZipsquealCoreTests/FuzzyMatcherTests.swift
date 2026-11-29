@@ -31,6 +31,19 @@ final class FuzzyMatcherTests: XCTestCase {
         XCTAssertEqual(m?.candidate.label, "Are you sure")
     }
 
+    func testPrefixBeatsWordInsideLabel() {
+        // Launch order must not decide this one.
+        let a = FuzzyMatcher.best("chrome", in: cands(["Chrome Remote Desktop", "Google Chrome"]))
+        XCTAssertEqual(a?.candidate.label, "Chrome Remote Desktop", "prefix (0.9) outranks a later word (0.85)")
+        let b = FuzzyMatcher.best("send", in: cands(["Quick send", "Send later"]))
+        XCTAssertEqual(b?.candidate.label, "Send later")
+    }
+
+    func testEqualScoresPreferCloserLength() {
+        let m = FuzzyMatcher.best("send", in: cands(["Send message now", "Send it"]))
+        XCTAssertEqual(m?.candidate.label, "Send it")
+    }
+
     func testBelowThresholdIsNil() {
         XCTAssertNil(FuzzyMatcher.best("spreadsheet", in: cands(["Send", "Reply", "Archive"])))
         XCTAssertNil(FuzzyMatcher.best("send", in: cands([])))

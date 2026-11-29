@@ -125,8 +125,9 @@ final class AppController: NSObject, NSApplicationDelegate {
 
         // Read the front window's AX tree while you talk, so the work is
         // done by the time you let go.
-        let front = NSWorkspace.shared.frontmostApplication
-        work.async { self.snapshot = AXSnapshot.take(app: front) }
+        // Resolved on `work`, after any previous utterance's action ran
+        // there, so a quick "switch to X" then "click Y" sees X.
+        work.async { self.snapshot = AXSnapshot.take(app: Actions.focusedApp()) }
     }
 
     private func released() {
@@ -145,7 +146,11 @@ final class AppController: NSObject, NSApplicationDelegate {
             let tText = ms(since: releasedAt)
             let snap = self.snapshot ?? AXSnapshot.take(app: nil)
             self.snapshot = nil
-            let cmd = CommandParser.parse(text, dictationFallback: dictation)
+            // A tap shorter than this is padded to 1 s of silence, and whisper
+            // then tends to invent "Thank you." or "you", which dictation
+            // would type. Drop it.
+            let tooShort = Double(samples.count) / Recorder.sampleRate < 0.3
+            let cmd = tooShort ? .empty : CommandParser.parse(text, dictationFallback: dictation)
             var r = ActionRecord(time: Date(), transcript: text, command: cmd.logName, result: "")
             r.target = cmd.target
             r.frontApp = snap.app?.localizedName

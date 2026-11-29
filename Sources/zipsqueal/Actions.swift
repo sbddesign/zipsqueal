@@ -13,6 +13,18 @@ enum Actions {
         }
     }
 
+    /// The app that has keyboard focus, read through AX so it is current
+    /// even off the main thread.
+    static func focusedApp() -> NSRunningApplication? {
+        if let el = AXElement.systemWide.element(kAXFocusedApplicationAttribute) {
+            var pid: pid_t = 0
+            if AXUIElementGetPid(el.ref, &pid) == .success, let app = NSRunningApplication(processIdentifier: pid) {
+                return app
+            }
+        }
+        return NSWorkspace.shared.frontmostApplication
+    }
+
     static func run(_ cmd: Command, snapshot: AXSnapshot, record r: inout ActionRecord) {
         switch cmd {
         case .empty:
@@ -139,11 +151,16 @@ enum Actions {
     /// Input Monitoring.
     static func typeText(_ text: String, _ r: inout ActionRecord) {
         let src = CGEventSource(stateID: .hidSystemState)
-        let utf16 = Array(text.utf16)
-        var i = 0
         // CGEventKeyboardSetUnicodeString is reliable up to ~20 UTF-16 units.
-        while i < utf16.count {
-            var chunk = Array(utf16[i..<min(i + 20, utf16.count)])
+        // Chunk on Character boundaries so emoji and other surrogate pairs
+        // are never split.
+        var chunks: [[UniChar]] = [[]]
+        for ch in text {
+            let u = Array(String(ch).utf16)
+            if chunks[chunks.count - 1].count + u.count > 20 { chunks.append([]) }
+            chunks[chunks.count - 1] += u
+        }
+        for var chunk in chunks where !chunk.isEmpty {
             for down in [true, false] {
                 guard let ev = CGEvent(keyboardEventSource: src, virtualKey: 0, keyDown: down) else {
                     r.result = "failed: CGEvent"
@@ -153,7 +170,6 @@ enum Actions {
                 ev.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: &chunk)
                 ev.post(tap: .cghidEventTap)
             }
-            i += 20
         }
         r.method = "CGEvent unicode"
         r.result = "ok"

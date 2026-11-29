@@ -9,6 +9,7 @@ final class CommandParserTests: XCTestCase {
         XCTAssertEqual(CommandParser.parse("Window, Daily notes."), .window(title: "daily notes"))
         XCTAssertEqual(CommandParser.parse("Click Send."), .click(label: "send"))
         XCTAssertEqual(CommandParser.parse("press new chat"), .click(label: "new chat"))
+        XCTAssertEqual(CommandParser.parse("Click on Send."), .click(label: "send"))
     }
 
     func testFieldCommands() {
@@ -23,6 +24,8 @@ final class CommandParserTests: XCTestCase {
         XCTAssertEqual(CommandParser.parse("Type, Hello there, Bob."), .type(text: "Hello there, Bob."))
         XCTAssertEqual(CommandParser.parse("type: ls -la"), .type(text: "ls -la"))
         XCTAssertEqual(CommandParser.parse("Type."), .empty)
+        XCTAssertEqual(CommandParser.parse("type,hello"), .type(text: "hello"))
+        XCTAssertEqual(CommandParser.parse("type. Hello there, see you at 5."), .type(text: "Hello there, see you at 5."))
     }
 
     func testVerbWithoutTargetIsEmpty() {

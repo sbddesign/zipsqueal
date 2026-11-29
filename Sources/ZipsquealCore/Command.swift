@@ -23,6 +23,7 @@ public enum CommandParser {
         (["go", "to"], { .switchTo(app: $0) }),
         (["focus"], { .switchTo(app: $0) }),
         (["window"], { .window(title: $0) }),
+        (["click", "on"], { .click(label: $0) }),
         (["click"], { .click(label: $0) }),
         (["press"], { .click(label: $0) }),
     ]
@@ -45,7 +46,7 @@ public enum CommandParser {
 
         // `type <text>`: keep the original text after the verb.
         if words.first == "type" {
-            let text = Normalize.dropLeadingWords(1, from: cleaned)
+            let text = Normalize.dropLeadingVerb(from: cleaned)
             return text.isEmpty ? .empty : .type(text: text)
         }
 
@@ -85,11 +86,10 @@ public enum Normalize {
         return buf.split(separator: " ").map(String.init)
     }
 
-    /// Text after the first `n` whitespace-separated words, with leading
-    /// punctuation and spaces trimmed ("Type, hello there." -> "hello there.").
-    public static func dropLeadingWords(_ n: Int, from s: String) -> String {
-        let parts = s.split(separator: " ", maxSplits: n, omittingEmptySubsequences: true)
-        guard parts.count > n else { return "" }
-        return String(parts[n].drop(while: { " ,:;-".contains($0) }))
+    /// Text after the first word and any punctuation glued to it:
+    /// "Type, hello there." / "type,hello" / "Type: ls" -> the rest, as spoken.
+    public static func dropLeadingVerb(from s: String) -> String {
+        guard let r = s.range(of: #"^\s*[A-Za-z]+[\s,.:;!?-]*"#, options: .regularExpression) else { return "" }
+        return String(s[r.upperBound...]).trimmingCharacters(in: .whitespaces)
     }
 }

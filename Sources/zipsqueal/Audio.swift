@@ -6,7 +6,10 @@ import AVFoundation
 final class Recorder: @unchecked Sendable {
     static let sampleRate = 16_000.0
 
-    private let engine = AVAudioEngine()
+    // A new engine per utterance: a reused one keeps the input format of the
+    // device it first saw, and installTap throws if the default input
+    // changed since (AirPods connected, etc.).
+    private var engine = AVAudioEngine()
     private let lock = NSLock()
     private var samples: [Float] = []
     private var converter: AVAudioConverter?
@@ -24,6 +27,7 @@ final class Recorder: @unchecked Sendable {
             _firstBufferMs = nil
             startedAt = .now()
         }
+        engine = AVAudioEngine()
         let input = engine.inputNode
         let inFormat = input.outputFormat(forBus: 0)
         guard inFormat.sampleRate > 0 else { throw RecorderError.noInput }

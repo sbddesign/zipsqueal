@@ -61,13 +61,14 @@ public enum FuzzyMatcher {
         if c.count > q.count {
             for i in 0...(c.count - q.count) {
                 let window = c[i..<(i + q.count)].joined()
-                best = max(best, 0.9 * similarity(qj, window))
+                best = max(best, 0.85 * similarity(qj, window))
             }
         }
         return best
     }
 
-    /// Best candidate scoring at least `threshold`. Ties go to the lowest `order`.
+    /// Best candidate scoring at least `threshold`. Ties go to the label
+    /// closest in length to what was said, then to the lowest `order`.
     public static func best<P>(
         _ spoken: String,
         in candidates: [Candidate<P>],
@@ -85,7 +86,11 @@ public enum FuzzyMatcher {
     public static func rank<P>(_ spoken: String, in candidates: [Candidate<P>]) -> [(Candidate<P>, Double)] {
         candidates
             .map { ($0, score(spoken: spoken, label: $0.label)) }
-            .sorted { a, b in a.1 != b.1 ? a.1 > b.1 : a.0.order < b.0.order }
+            .sorted { a, b in
+                if a.1 != b.1 { return a.1 > b.1 }
+                let da = abs(a.0.label.count - spoken.count), db = abs(b.0.label.count - spoken.count)
+                return da != db ? da < db : a.0.order < b.0.order
+            }
     }
 
     /// Spoken English letter names, as ASR writes them.
