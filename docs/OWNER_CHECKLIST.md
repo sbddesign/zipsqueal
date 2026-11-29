@@ -26,6 +26,7 @@ scripts/check-no-network.sh
 The agents could not run this: they have no Accessibility permission.
 
 - [ ] Make sure Zipsqueal is not running (no `zsq` in the menu bar).
+- [ ] **Open Terminal** too (it was missing from run 1), on a normal shell prompt.
 - [ ] **Quit and reopen** Brave, Buzz, Signal, Hermes, Obsidian and cmux. The flag stays on in an app until it quits, so a fresh launch is the only clean "before". Open each on a typical screen again.
 - [ ] Grant Terminal Accessibility (System Settings › Privacy & Security › Accessibility), then run:
 
@@ -33,7 +34,9 @@ The agents could not run this: they have no Accessibility permission.
 build/Zipsqueal.app/Contents/MacOS/zipsqueal axdump > /tmp/axdump.md
 ```
 
-It brings each app to the front in turn. Don't touch anything until it finishes (about 20 s). Then:
+It brings each app to the front in turn and, for Chromium/Electron apps, watches the tree fill in for up to 3 s after switching the accessibility flag on. Don't touch anything until it finishes (about 40 s). Then:
+
+- [ ] Look at the **Element count after the flag** line for Signal and Obsidian. In run 1 both stayed at 12–13 elements. A line that grows (e.g. `0 ms 13 · 750 ms 480 …`) means the fix works. A **Still a bare window shell** note means it doesn't, and the Electron version printed next to the app name goes into the report.
 
 - [ ] If any app section says **Baseline unavailable**, or the top says the menu app is running, quit and reopen that app and run `zipsqueal axdump --app <name>` for it again.
 - [ ] **Read /tmp/axdump.md for private text** (contact names, chat titles, page titles). Redact anything you don't want in the repo.

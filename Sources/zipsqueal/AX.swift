@@ -110,6 +110,9 @@ struct AXSnapshot: @unchecked Sendable {
     let nodes: [AXNode]
     let truncated: Bool
     let elapsedMs: Double
+    /// Set when the press-time walk found a bare Chromium/Electron shell
+    /// and re-set the flag: how long the refill wait took.
+    var refillMs: Double? = nil
     /// The element with keyboard focus at key press: where dictation is meant to go.
     let focused: AXElement?
 
@@ -182,6 +185,15 @@ enum AXFlags {
         let m = app.set("AXManualAccessibility", kCFBooleanTrue)
         let e = app.set("AXEnhancedUserInterface", kCFBooleanTrue)
         return (m, e)
+    }
+
+    /// Electron version from the bundle's Electron Framework, if any
+    /// ("45.4.1"). Chromium browsers return nil.
+    static func electronVersion(_ app: NSRunningApplication) -> String? {
+        guard let url = app.bundleURL?.appendingPathComponent(
+            "Contents/Frameworks/Electron Framework.framework/Resources/Info.plist"),
+              let plist = NSDictionary(contentsOf: url) else { return nil }
+        return plist["CFBundleVersion"] as? String
     }
 
     /// Chromium and Electron apps ship a "<Name> Framework.framework"

@@ -86,4 +86,5 @@ For a real before/after, run `axdump` while the menu app is **not** running and 
 - Typing and dictation are cancelled if keyboard focus moved between key press and posting the text. They are also skipped, and logged as `unsupported`, in apps that expose no focused element, because the destination can't be verified there.
 - While one command is being transcribed and run, a new press is refused (the readout says "Busy"). That way the focus captured at the press is always current.
 - `switch to` only reaches apps that are already running.
+- Electron apps (Signal, Obsidian, Hermes) build their accessibility tree a while after the flag is set. zipsqueal sets the flag on each launch and activation, and if a key press finds only the bare window shell (under 40 elements), it sets the flag again and waits up to 1.5 s for the tree while you talk. The log records that wait as `refillMs`.
 - zipsqueal sets the Chromium/Electron accessibility flags (`AXManualAccessibility`, `AXEnhancedUserInterface`) on each Chromium-family app the first time it comes to the front. `AXEnhancedUserInterface` is known to turn off window animations in that app until it restarts.

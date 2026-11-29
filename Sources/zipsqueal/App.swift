@@ -30,7 +30,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     /// window are refused, so focus captured at press is never stale.
     private var busy = false
     private var snapshot: AXSnapshot?
-    private var flaggedPIDs: Set<pid_t> = []
+    private var flagLog: [pid_t: String] = [:]
 
     init(hotkey: HotkeySpec, dictationHotkey: HotkeySpec, usePrompt: Bool) {
         hotkeySpec = hotkey
@@ -72,18 +72,19 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
 
         // Chromium/Electron apps build their full AX tree only when asked,
-        // and build it asynchronously, so ask as soon as each one is in front
-        // rather than at key press.
-        if trusted {
-            NSWorkspace.shared.notificationCenter.addObserver(
-                forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
-            ) { [weak self] note in
+        // and build it asynchronously, so ask as soon as each one launches or
+        // comes to the front, not at key press. Installed even when
+        // Accessibility isn't granted yet: owner run 1 launched untrusted
+        // and was granted later, which left these observers off (#4).
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didActivateApplicationNotification] {
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
                 if let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication {
                     self?.flagIfChromium(app)
                 }
             }
-            Actions.runningApps().forEach(flagIfChromium)
         }
+        Actions.runningApps().forEach(flagIfChromium)
 
         setStatus("Loading model…")
         work.async {
@@ -104,12 +105,19 @@ final class AppController: NSObject, NSApplicationDelegate {
         log.note("launch hotkey=\(hotkeySpec) dictation_hotkey=\(dictationSpec) prompt=\(usePrompt) ax_trusted=\(trusted) log=\(log.url.path)")
     }
 
+    /// Sets the flags on every launch and activation, not once per pid:
+    /// setting is cheap and idempotent, and re-asserting it covers an app
+    /// that ignored an early set (e.g. made before its window existed).
+    /// Logged once per pid, or again if the result changes.
     private func flagIfChromium(_ app: NSRunningApplication) {
+        guard AXFlags.isChromiumFamily(app) else { return }
         let pid = app.processIdentifier
-        guard !flaggedPIDs.contains(pid), AXFlags.isChromiumFamily(app) else { return }
-        flaggedPIDs.insert(pid)
         let r = AXFlags.enable(pid: pid)
-        log.note("ax-flag \(app.bundleIdentifier ?? "?") pid=\(pid) manual=\(r.manual.name) enhanced=\(r.enhanced.name)")
+        let summary = "manual=\(r.manual.name) enhanced=\(r.enhanced.name)"
+        if flagLog[pid] != summary {
+            flagLog[pid] = summary
+            log.note("ax-flag \(app.bundleIdentifier ?? "?") pid=\(pid) \(AXFlags.electronVersion(app).map { "electron=\($0) " } ?? "")\(summary)")
+        }
     }
 
     private func setStatus(_ s: String) { statusLine.title = s }
@@ -148,7 +156,24 @@ final class AppController: NSObject, NSApplicationDelegate {
         // Walk the front window's AX tree while you talk, so the work is
         // done by the time you let go. `work` is idle here (presses are
         // refused while busy), so this starts at once.
-        work.async { self.snapshot = AXSnapshot.take(app: front, focusedAtPress: focusedAtPress) }
+        work.async {
+            var snap = AXSnapshot.take(app: front, focusedAtPress: focusedAtPress)
+            // A Chromium/Electron window that is still a bare shell: set the
+            // flag again and give the tree up to 1.5 s to fill in while you
+            // talk. This delays the action only in that case.
+            if let front, snap.nodes.count < electronShellThreshold, AXFlags.isChromiumFamily(front) {
+                let start = DispatchTime.now()
+                _ = AXFlags.enable(pid: front.processIdentifier)
+                let result = TreePoll(intervalMs: 150, timeoutMs: 1500, stableSamples: 2).run(
+                    baseline: snap.nodes.count,
+                    sample: { let s = AXSnapshot.take(app: front, focusedAtPress: focusedAtPress); return (s.nodes.count, s) },
+                    nowMs: monotonicMs,
+                    sleepMs: { Thread.sleep(forTimeInterval: Double($0) / 1000) })
+                snap = result.last
+                snap.refillMs = ms(since: start)
+            }
+            self.snapshot = snap
+        }
     }
 
     private func released(_ mode: Mode) {
@@ -186,6 +211,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             if gate != .speech { r.result = "skipped: audio \(gate)" }
             r.timings.snapshotMs = round1(snap.elapsedMs)
             r.timings.snapshotElements = snap.nodes.count
+            r.timings.refillMs = snap.refillMs.map(round1)
             r.timings.releaseToTranscriptMs = round1(tText)
             Actions.run(cmd, snapshot: snap, record: &r)
             r.timings.releaseToActionMs = round1(ms(since: releasedAt))

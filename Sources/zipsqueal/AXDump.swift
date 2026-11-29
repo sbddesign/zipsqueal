@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import ZipsquealCore
 
 /// `zipsqueal axdump`: what the accessibility tree of each test app's front
 /// window offers, before and after the Chromium/Electron flag. Prints
@@ -23,6 +24,7 @@ enum AXDump {
         var setFlag = true
         var activate = true
         var maxLabels = 40
+        var poll = TreePoll()
     }
 
     static func run(_ o: Options) -> Int32 {
@@ -66,7 +68,9 @@ enum AXDump {
             print("Not running. Open it on a typical screen and run again.\n")
             return
         }
-        print("`\(app.bundleIdentifier ?? "?")`, pid \(app.processIdentifier)\n")
+        let engine = AXFlags.electronVersion(app).map { "Electron \($0)" }
+            ?? (AXFlags.isChromiumFamily(app) ? "Chromium" : "native")
+        print("`\(app.bundleIdentifier ?? "?")`, pid \(app.processIdentifier), \(engine)\n")
 
         if o.activate {
             AXElement.app(app.processIdentifier).set(kAXFrontmostAttribute, kCFBooleanTrue)
@@ -81,11 +85,19 @@ enum AXDump {
 
         var after: AXSnapshot?
         var flagResult = ""
+        var timeline = ""
         if o.setFlag {
             let r = AXFlags.enable(pid: app.processIdentifier)
             flagResult = "set AXManualAccessibility: \(r.manual.name); set AXEnhancedUserInterface: \(r.enhanced.name)"
-            Thread.sleep(forTimeInterval: 1.5) // Chromium builds the tree asynchronously
-            after = AXSnapshot.take(app: app)
+            // Electron builds the tree asynchronously after the set (#4):
+            // poll and record how it grows instead of guessing a delay.
+            let result = o.poll.run(
+                baseline: before.nodes.count,
+                sample: { let s = AXSnapshot.take(app: app); return (s.nodes.count, s) },
+                nowMs: monotonicMs,
+                sleepMs: { Thread.sleep(forTimeInterval: Double($0) / 1000) })
+            timeline = "\(TreePoll.timeline(baseline: result.baseline, result.samples)) (\(result.outcome.rawValue))"
+            after = result.last // the tree the timeline ended on
         }
 
         if manualBefore == true || enhancedBefore == true {
@@ -94,6 +106,12 @@ enum AXDump {
             print("Flags before: \(flagBefore). Electron may not report the flag even when set, so \"before\" is only a baseline if this app was freshly opened and the menu app was not running.\n")
         }
         if !flagResult.isEmpty { print("Flag set: \(flagResult)\n") }
+        if !timeline.isEmpty {
+            print("Element count after the flag, every \(o.poll.intervalMs) ms for up to \(o.poll.timeoutMs) ms: \(timeline)\n")
+            if let n = after?.nodes.count, n < electronShellThreshold, AXFlags.isChromiumFamily(app) {
+                print("**Still a bare window shell** (\(n) elements) after polling. Record this with the app's \(engine) version.\n")
+            }
+        }
 
         print("| | before flag | after flag |")
         print("|---|---|---|")
