@@ -91,10 +91,13 @@ enum AXDump {
             flagResult = "set AXManualAccessibility: \(r.manual.name); set AXEnhancedUserInterface: \(r.enhanced.name)"
             // Electron builds the tree asynchronously after the set (#4):
             // poll and record how it grows instead of guessing a delay.
-            let result = o.poll.run(count: { AXSnapshot.take(app: app).nodes.count },
-                                    sleep: { Thread.sleep(forTimeInterval: Double($0) / 1000) })
-            timeline = "\(TreePoll.timeline(result.samples)) (\(result.outcome.rawValue))"
-            after = AXSnapshot.take(app: app)
+            let result = o.poll.run(
+                baseline: before.nodes.count,
+                sample: { let s = AXSnapshot.take(app: app); return (s.nodes.count, s) },
+                nowMs: monotonicMs,
+                sleepMs: { Thread.sleep(forTimeInterval: Double($0) / 1000) })
+            timeline = "\(TreePoll.timeline(baseline: result.baseline, result.samples)) (\(result.outcome.rawValue))"
+            after = result.last // the tree the timeline ended on
         }
 
         if manualBefore == true || enhancedBefore == true {

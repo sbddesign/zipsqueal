@@ -164,10 +164,12 @@ final class AppController: NSObject, NSApplicationDelegate {
             if let front, snap.nodes.count < electronShellThreshold, AXFlags.isChromiumFamily(front) {
                 let start = DispatchTime.now()
                 _ = AXFlags.enable(pid: front.processIdentifier)
-                _ = TreePoll(intervalMs: 150, timeoutMs: 1500, stableSamples: 2).run(
-                    count: { AXSnapshot.take(app: front, focusedAtPress: focusedAtPress).nodes.count },
-                    sleep: { Thread.sleep(forTimeInterval: Double($0) / 1000) })
-                snap = AXSnapshot.take(app: front, focusedAtPress: focusedAtPress)
+                let result = TreePoll(intervalMs: 150, timeoutMs: 1500, stableSamples: 2).run(
+                    baseline: snap.nodes.count,
+                    sample: { let s = AXSnapshot.take(app: front, focusedAtPress: focusedAtPress); return (s.nodes.count, s) },
+                    nowMs: monotonicMs,
+                    sleepMs: { Thread.sleep(forTimeInterval: Double($0) / 1000) })
+                snap = result.last
                 snap.refillMs = ms(since: start)
             }
             self.snapshot = snap
