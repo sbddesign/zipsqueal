@@ -93,34 +93,74 @@ public enum CommandParser {
     }
 }
 
-/// Text whisper invents from silence or a few hundred ms of noise: subtitle
-/// credits and ad copy from its training data. A second line of defence
-/// behind the app's minimum-audio gate. Seen in owner run 1 (2026-11-29)
-/// unless marked otherwise.
+/// Text whisper invents from silence or a few hundred ms of noise:
+/// subtitle credits and ad copy from its training data. This is the second
+/// line of defence. The first is audio evidence: `AudioGate` drops
+/// recordings that are too short or too quiet to hold speech. Strings are
+/// from owner run 1 (2026-11-29) unless marked otherwise.
+///
+/// Kept narrow on purpose: a filter that matches ordinary words or web
+/// addresses would eat real commands ("click example.com") and real
+/// dictation ("thank you").
 public enum Hallucination {
-    /// Whole transcripts (normalized words) that are never real input.
-    static let exact: Set<[String]> = [
-        ["and", "the", "other", "side"],          // run 1
-        ["you"], ["thank", "you"],                // common whisper output on silence
-        ["thanks", "for", "watching"], ["thank", "you", "for", "watching"],
-    ]
-
-    /// Fragments that mark a transcript as invented wherever they appear.
+    /// Distinctive fragments, filtered in both modes. Nobody dictates these.
     static let fragments: [String] = [
-        "zeoranger",                // "Subs by www.zeoranger.co.uk", run 1
-        "beadaholique",             // "Go to www.beadaholique.com to purchase beading supplies", run 1
-        "subs by", "subtitles by", "captions by", "please subscribe", "like and subscribe",
+        "zeoranger",                // "Subs by www.zeoranger.co.uk"
+        "beadaholique",             // "Go to www.beadaholique.com to purchase beading supplies"
+        "subs by", "subtitles by", "captions by", // credit lines in whisper's training data (general)
     ]
 
-    /// Commands never contain web addresses, so in command mode one is
-    /// taken as invented. Dictation may legitimately contain one.
-    static let webFragments: [String] = ["www.", ".co.uk", ".com"]
+    /// Whole transcripts that are never a command. Command mode only:
+    /// there they would be no-match anyway, so this just keeps the readout
+    /// quiet. With the dictation key held, "thank you" is real speech.
+    static let commandModeExact: Set<[String]> = [
+        ["and", "the", "other", "side"],            // run 1, 5 times
+        ["you"], ["thank", "you"], ["thanks", "for", "watching"], ["thank", "you", "for", "watching"], // general
+    ]
 
     public static func isLikely(_ transcript: String, inCommandMode: Bool = true) -> Bool {
         let lower = transcript.lowercased()
         if fragments.contains(where: lower.contains) { return true }
-        if inCommandMode, webFragments.contains(where: lower.contains) { return true }
-        return exact.contains(Normalize.words(transcript))
+        return inCommandMode && commandModeExact.contains(Normalize.words(transcript))
+    }
+}
+
+/// Audio evidence that a recording holds speech, checked before whisper's
+/// text is trusted: whisper pads short clips with silence and then tends
+/// to invent text (run 1: every invented phrase came from audio under
+/// 300 ms, four from 0 ms).
+public enum AudioGate {
+    public static let minSeconds = 0.3
+    /// RMS of the loudest 100 ms window. Room noise on a laptop mic sits
+    /// well below this; quiet speech sits above. A first guess, to tune
+    /// from the owner's logs (the app logs the measured value).
+    public static let minPeakRMS: Float = 0.004
+
+    public enum Verdict: Equatable, Sendable {
+        case speech
+        case tooShort
+        case tooQuiet
+    }
+
+    public static func check(_ samples: [Float], sampleRate: Double) -> Verdict {
+        if Double(samples.count) / sampleRate < minSeconds { return .tooShort }
+        return peakRMS(samples, sampleRate: sampleRate) < minPeakRMS ? .tooQuiet : .speech
+    }
+
+    /// RMS of the loudest 100 ms window (hop 50 ms).
+    public static func peakRMS(_ samples: [Float], sampleRate: Double) -> Float {
+        let win = max(1, Int(sampleRate * 0.1)), hop = max(1, win / 2)
+        guard !samples.isEmpty else { return 0 }
+        var best: Float = 0
+        var start = 0
+        repeat {
+            let end = min(samples.count, start + win)
+            var sum: Float = 0
+            for i in start..<end { sum += samples[i] * samples[i] }
+            best = max(best, (sum / Float(end - start)).squareRoot())
+            start += hop
+        } while start + win <= samples.count
+        return best
     }
 }
 

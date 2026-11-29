@@ -99,8 +99,31 @@ final class CommandParserTests: XCTestCase {
         ]
         for t in invented {
             XCTAssertEqual(CommandParser.parse(t, appNames: apps), .empty, t)
+        }
+        // With the dictation key held, the distinctive ones are still
+        // dropped. "and the other side." is ordinary English there; the
+        // audio gate (it came from 0-187 ms of audio) is what stops it.
+        for t in ["Subs by www.zeoranger.co.uk", "Go to www.beadaholique.com to purchase beading supplies", "..."] {
             XCTAssertEqual(CommandParser.dictation(t), .empty, t)
         }
+    }
+
+    func testWebAddressesInExplicitCommandsSurvive() {
+        // Review of 8e77c5c: a blanket ".com" filter emptied these.
+        XCTAssertEqual(CommandParser.parse("type example.com", appNames: apps), .type(text: "example.com"))
+        XCTAssertEqual(CommandParser.parse("click example.com", appNames: apps), .click(label: "example com"))
+        XCTAssertEqual(CommandParser.parse("type see www.example.co.uk", appNames: apps), .type(text: "see www.example.co.uk"))
+        // ...while the run-1 ad is still dropped.
+        XCTAssertEqual(CommandParser.parse("Go to www.beadaholique.com to purchase beading supplies", appNames: apps), .empty)
+    }
+
+    func testDictationKeepsCommonPhrases() {
+        // With the dictation key held, these are what the speaker meant.
+        XCTAssertEqual(CommandParser.dictation("Thank you."), .dictation(text: "Thank you."))
+        XCTAssertEqual(CommandParser.dictation("you"), .dictation(text: "you"))
+        XCTAssertEqual(CommandParser.dictation("and the other side."), .dictation(text: "and the other side."))
+        // In command mode they are dropped quietly (they would be no-match anyway).
+        XCTAssertEqual(CommandParser.parse("Thank you."), .empty)
     }
 
     func testHallucinationFilterKeepsRealSpeech() {

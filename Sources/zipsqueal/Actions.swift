@@ -28,7 +28,7 @@ enum Actions {
     static func run(_ cmd: Command, snapshot: AXSnapshot, record r: inout ActionRecord) {
         switch cmd {
         case .empty:
-            r.result = "skipped: empty"
+            if r.result.isEmpty { r.result = "skipped: empty" } // keep an audio-gate reason
         case let .switchTo(app):
             switchTo(app, &r)
         case let .window(title):

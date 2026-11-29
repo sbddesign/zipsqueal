@@ -18,6 +18,8 @@ public struct ActionRecord: Codable, Equatable, Sendable {
     /// How the action was carried out ("AXPress", "AXFrontmost", "CGEvent unicode", …).
     public var method: String?
     public var timings: Timings
+    /// Loudest 100 ms RMS of the recording, logged to tune `AudioGate.minPeakRMS`.
+    public var audioPeakRMS: Float?
 
     public struct Timings: Codable, Equatable, Sendable {
         /// Key press to first audio buffer from the mic.

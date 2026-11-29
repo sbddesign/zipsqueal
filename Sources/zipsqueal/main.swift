@@ -105,7 +105,7 @@ enum TranscribeFile {
             let cmd = CommandParser.parse(text, appNames: AXDump.testApps.map(\.name))
             print("""
             model: \(tr.modelPath)
-            audio: \(round1(Double(samples.count) / Recorder.sampleRate * 1000)) ms
+            audio: \(round1(Double(samples.count) / Recorder.sampleRate * 1000)) ms, peak RMS \(AudioGate.peakRMS(samples, sampleRate: Recorder.sampleRate)), gate: \(AudioGate.check(samples, sampleRate: Recorder.sampleRate))
             load: \(Int(loadMs)) ms, transcribe (warm): \(Int(runMs)) ms
             transcript: \(text)
             parsed: \(cmd.logName)\(cmd.target.map { ": \($0)" } ?? "")

@@ -170,9 +170,10 @@ final class AppController: NSObject, NSApplicationDelegate {
             let snap = self.snapshot ?? AXSnapshot.take(app: nil)
             self.snapshot = nil
             // A tap shorter than this is padded to 1 s of silence, and whisper
-            // then tends to invent "Thank you." or "you". Drop it.
-            let tooShort = Double(samples.count) / Recorder.sampleRate < 0.3
-            let cmd: Command = tooShort ? .empty
+            // then tends to invent "Thank you." or "you". Drop recordings
+            // that are too short or too quiet to hold speech.
+            let gate = AudioGate.check(samples, sampleRate: Recorder.sampleRate)
+            let cmd: Command = gate != .speech ? .empty
                 : mode == .command ? CommandParser.parse(text, appNames: appNames)
                 : CommandParser.dictation(text)
             var r = ActionRecord(time: Date(), transcript: text, command: cmd.logName, result: "")
@@ -181,6 +182,8 @@ final class AppController: NSObject, NSApplicationDelegate {
             r.frontBundleID = snap.app?.bundleIdentifier
             r.timings.pressToFirstAudioMs = firstAudio.map(round1)
             r.timings.audioMs = round1(Double(samples.count) / Recorder.sampleRate * 1000)
+            r.audioPeakRMS = (AudioGate.peakRMS(samples, sampleRate: Recorder.sampleRate) * 10000).rounded() / 10000
+            if gate != .speech { r.result = "skipped: audio \(gate)" }
             r.timings.snapshotMs = round1(snap.elapsedMs)
             r.timings.snapshotElements = snap.nodes.count
             r.timings.releaseToTranscriptMs = round1(tText)
