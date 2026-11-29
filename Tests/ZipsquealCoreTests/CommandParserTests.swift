@@ -17,7 +17,7 @@ final class CommandParserTests: XCTestCase {
         XCTAssertEqual(CommandParser.parse("Previous field"), .previousField)
         XCTAssertEqual(CommandParser.parse("prev field"), .previousField)
         // Only the exact phrase is a field command.
-        XCTAssertEqual(CommandParser.parse("next field please"), .dictation(text: "next field please"))
+        XCTAssertEqual(CommandParser.parse("next field please"), .noMatch(text: "next field please"))
     }
 
     func testTypeKeepsOriginalText() {
@@ -33,16 +33,80 @@ final class CommandParserTests: XCTestCase {
         XCTAssertEqual(CommandParser.parse("switch to"), .empty)
     }
 
-    func testDictationFallback() {
-        XCTAssertEqual(CommandParser.parse("Sounds good, see you then."),
-                       .dictation(text: "Sounds good, see you then."))
-        XCTAssertEqual(CommandParser.parse("Sounds good", dictationFallback: false), .empty)
+    // Owner run 1: running apps on the owner's Mac.
+    let apps = ["Finder", "Brave Browser", "Buzz", "Signal", "Hermes", "Obsidian", "cmux", "Terminal"]
+
+    func testPlainSpeechIsNoMatchNotDictation() {
+        XCTAssertEqual(CommandParser.parse("hello there", appNames: apps), .noMatch(text: "hello there"))
+        XCTAssertEqual(CommandParser.parse("Sounds good, see you then.", appNames: apps),
+                       .noMatch(text: "Sounds good, see you then."))
+        // Run 1: typed into Hermes while the owner was trying to get out.
+        XCTAssertEqual(CommandParser.parse("Defocus and put.", appNames: apps), .noMatch(text: "Defocus and put."))
     }
 
-    func testVerbMustBeWholeWords() {
-        // "switchboard" is not "switch to".
-        XCTAssertEqual(CommandParser.parse("switchboard to"), .dictation(text: "switchboard to"))
-        XCTAssertEqual(CommandParser.parse("clicking around"), .dictation(text: "clicking around"))
+    func testLoneAppNameSwitches() {
+        // Run 1 transcripts that were typed into cmux, Finder and Hermes.
+        for t in ["Signal.", "Signal,", "Obsidian.", "Hermes."] {
+            guard case .switchTo = CommandParser.parse(t, appNames: apps) else {
+                return XCTFail("\(t) should switch")
+            }
+        }
+        XCTAssertEqual(CommandParser.parse("Signal.", appNames: apps), .switchTo(app: "signal"))
+        XCTAssertEqual(CommandParser.parse("Brave", appNames: apps), .switchTo(app: "brave"))
+        // Not running: no switch, nothing typed.
+        XCTAssertEqual(CommandParser.parse("Safari.", appNames: apps), .noMatch(text: "Safari."))
+        // No app list (e.g. before launch): never guesses.
+        XCTAssertEqual(CommandParser.parse("Signal."), .noMatch(text: "Signal."))
+    }
+
+    func testLoneWordThatIsNotAnApp() {
+        XCTAssertEqual(CommandParser.parse("Yeah.", appNames: apps), .noMatch(text: "Yeah."))
+        XCTAssertEqual(CommandParser.parse("Fine.", appNames: apps), .noMatch(text: "Fine."))
+    }
+
+    func testOpenIsGoTo() {
+        // Run 1: "Open Terminal." was typed into cmux.
+        XCTAssertEqual(CommandParser.parse("Open Terminal.", appNames: apps), .switchTo(app: "terminal"))
+        XCTAssertEqual(CommandParser.parse("Go To Hermes."), .switchTo(app: "hermes"))
+    }
+
+    func testEscapeAndUnfocus() {
+        XCTAssertEqual(CommandParser.parse("Escape."), .escape)
+        XCTAssertEqual(CommandParser.parse("cancel"), .escape)
+        XCTAssertEqual(CommandParser.parse("Press escape!"), .escape)
+        XCTAssertEqual(CommandParser.parse("Unfocus."), .unfocus)
+        XCTAssertEqual(CommandParser.parse("Defocus"), .unfocus)
+    }
+
+    func testTypeIsTheOnlyCommandThatTypes() {
+        XCTAssertEqual(CommandParser.parse("type hello", appNames: apps), .type(text: "hello"))
+        XCTAssertEqual(CommandParser.parse("Type Signal.", appNames: apps), .type(text: "Signal."))
+    }
+
+    func testDictationKeyTypesWhatWasSaid() {
+        XCTAssertEqual(CommandParser.dictation("Signal."), .dictation(text: "Signal."))
+        XCTAssertEqual(CommandParser.dictation(" Meet at www.example.com "), .dictation(text: "Meet at www.example.com"))
+        XCTAssertEqual(CommandParser.dictation("[BLANK_AUDIO]"), .empty)
+    }
+
+    func testRunOneHallucinationsAreSkipped() {
+        // Every one of these came from near-silence in owner run 1.
+        let invented = [
+            "Subs by www.zeoranger.co.uk",
+            "and the other side.",
+            "Go to www.beadaholique.com to purchase beading supplies",
+            "...",
+        ]
+        for t in invented {
+            XCTAssertEqual(CommandParser.parse(t, appNames: apps), .empty, t)
+            XCTAssertEqual(CommandParser.dictation(t), .empty, t)
+        }
+    }
+
+    func testHallucinationFilterKeepsRealSpeech() {
+        XCTAssertFalse(Hallucination.isLikely("go to the other window"))
+        XCTAssertFalse(Hallucination.isLikely("Go to Hermes."))
+        XCTAssertFalse(Hallucination.isLikely("thank you for the help", inCommandMode: false))
     }
 
     func testWhisperNonSpeechMarkers() {

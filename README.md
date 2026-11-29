@@ -6,16 +6,26 @@ This branch is the **spike** for [issue #1](https://github.com/sbddesign/zipsque
 
 ## What it does
 
-A menu bar app (`zsq` in the menu bar, no Dock icon). **Hold Option+Space, speak, let go.** whisper.cpp transcribes the audio on this Mac. zipsqueal then acts on the app that was in front when you pressed the key:
+A menu bar app (`zsq` in the menu bar, no Dock icon) with two push-to-talk keys. whisper.cpp transcribes the audio on this Mac.
+
+- **Hold Option+Space, say a command, let go.** zipsqueal acts on the app that was in front when you pressed the key. Speech that isn't a command does nothing: it is never typed. The readout says `no-match`.
+- **Hold Ctrl+Option+D to dictate.** What you say is typed into the field that had focus when you pressed the key.
+
+Commands (Option+Space):
 
 | Say | Does |
 |---|---|
-| `switch to <app>` (or `go to`, `focus`) | brings a running app to the front |
+| `<app>` on its own, e.g. "Signal" | brings that running app to the front |
+| `switch to <app>` (or `go to`, `open`, `focus`) | the same |
 | `window <title>` | raises one of the front app's windows |
 | `click <label>` (or `press`) | presses the best-matching button, link, tab or menu item in the front window |
 | `next field` / `previous field` | moves focus to the next / previous text input |
+| `escape` (or `cancel`) | sends the Esc key to the front app |
+| `unfocus` (or `defocus`) | takes focus out of the current text field, if the app allows it through AX; otherwise logs `unsupported`, so try `escape` |
 | `type <text>` | types the text |
-| anything else | typed as dictation (turn off with `--no-dictation`) |
+| anything else | nothing; the readout says `no-match` and suggests the command that would have worked |
+
+A lone app name needs a close match (score 0.8) to a running app and must not be ambiguous. Saying "cancel" sends Esc, so to press a button named Cancel, say "click cancel".
 
 Names are matched loosely against what is on screen right now: running app names, the front app's window titles, and the labels in the front window's AX tree. A floating readout in the top right corner shows the transcript, the action and how long it took. It never takes focus. Every utterance is logged to `~/Library/Logs/zipsqueal/actions.jsonl`, with timings.
 
@@ -23,7 +33,7 @@ Names are matched loosely against what is on screen right now: running app names
 
 - The app contains no network code. `NoNetworkTests` scans the Swift sources, and `scripts/check-no-network.sh` checks the linked app and whisper framework for networking symbols.
 - Only two steps use the network: building (SwiftPM downloads the pinned whisper.cpp release, checked by sha256 in `Package.swift`) and `scripts/fetch-model.sh` (downloads the model once from a pinned Hugging Face revision, checked by sha256).
-- The mic runs only while the hotkey is held.
+- The mic runs only while one of the two keys is held.
 
 ## Build
 
@@ -39,12 +49,13 @@ open build/Zipsqueal.app
 
 On first launch macOS asks for **Accessibility** and **Microphone**. Grant both, then quit and reopen Zipsqueal (Accessibility only takes effect on relaunch). The bundle is ad-hoc signed, so **each rebuild needs Accessibility granted again**: remove Zipsqueal from the list under System Settings › Privacy & Security › Accessibility, then add it back.
 
-**Hotkey conflict:** Handy also uses Option+Space by default. Quit Handy or change its key before you start zipsqueal. Otherwise both apps react to the key. To use a different zipsqueal key:
+**Hotkey conflict:** Handy also uses Option+Space by default. Quit Handy or change its key before you start zipsqueal. Otherwise both apps react to the key. The dictation key, Ctrl+Option+D, avoids Handy's keys (Option+Space, Option+Shift+Space) and macOS's input-source keys (Ctrl+Space, Ctrl+Option+Space). To change either key:
 
 ```sh
-build/Zipsqueal.app/Contents/MacOS/zipsqueal --hotkey ctrl+option+space
+build/Zipsqueal.app/Contents/MacOS/zipsqueal --hotkey cmd+shift+f5 --dictation-hotkey cmd+shift+f6
 # or permanently:
-defaults write zipsqueal hotkey ctrl+option+space
+defaults write zipsqueal hotkey cmd+shift+f5
+defaults write zipsqueal dictationHotkey cmd+shift+f6
 ```
 
 ## Other commands
@@ -65,7 +76,7 @@ For a real before/after, run `axdump` while the menu app is **not** running and 
 - `Sources/ZipsquealCore`: pure logic with unit tests (command grammar, fuzzy matcher, hotkey parsing, log record).
 - `Sources/zipsqueal`: the app (Carbon hotkey, AVAudioEngine capture, whisper.cpp, AX actions, readout panel, `axdump`).
 - `docs/OWNER_CHECKLIST.md`: the live test script.
-- `docs/SPIKE_AX_COVERAGE.md`: the coverage report. Only real runs fill it in.
+- `docs/SPIKE_AX_COVERAGE.md`: the coverage report. Only real runs fill it in (owner run 1 is in).
 
 ## Known spike limits
 

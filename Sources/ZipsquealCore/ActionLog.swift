@@ -63,14 +63,17 @@ extension Command {
         case .previousField: "previous-field"
         case .type: "type"
         case .dictation: "dictation"
+        case .escape: "escape"
+        case .unfocus: "unfocus"
+        case .noMatch: "no-match"
         case .empty: "empty"
         }
     }
 
     public var target: String? {
         switch self {
-        case let .switchTo(s), let .window(s), let .click(s), let .type(s), let .dictation(s): s
-        case .nextField, .previousField, .empty: nil
+        case let .switchTo(s), let .window(s), let .click(s), let .type(s), let .dictation(s), let .noMatch(s): s
+        case .nextField, .previousField, .escape, .unfocus, .empty: nil
         }
     }
 }
@@ -88,7 +91,7 @@ public func stepFieldIndex(count: Int, current: Int?, forward: Bool) -> Int? {
 /// are otherwise often misheard). Capped so it stays well under whisper's
 /// 224-token prompt window.
 public func vocabularyPrompt(appNames: [String], maxChars: Int = 400) -> String {
-    var prompt = "Switch to, window, click, next field, previous field, type."
+    var prompt = "Switch to, go to, window, click, next field, previous field, escape, unfocus, type."
     for name in appNames where !name.isEmpty {
         let next = prompt + " " + name + ","
         if next.count > maxChars { break }

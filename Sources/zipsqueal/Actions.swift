@@ -42,7 +42,88 @@ enum Actions {
         case let .type(text), let .dictation(text):
             guard focusUnchanged(since: snapshot, &r) else { return }
             typeText(text, &r)
+        case .escape:
+            escape(snapshot, &r)
+        case .unfocus:
+            unfocus(snapshot, &r)
+        case let .noMatch(text):
+            r.result = "no-match: nothing done" + hint(for: text, snapshot)
         }
+    }
+
+    /// Commands first means plain speech does nothing. If it names
+    /// something on screen, say which command would have reached it.
+    static func hint(for text: String, _ s: AXSnapshot) -> String {
+        let targets = s.clickTargets.enumerated().map { Candidate(label: $1.label ?? "", order: $0, payload: $0) }
+        if let m = FuzzyMatcher.best(text, in: targets, threshold: 0.8), !m.isAmbiguous {
+            return " (to press \"\(m.candidate.label)\", say \"click \(m.candidate.label)\")"
+        }
+        let windows = s.windowTitles.enumerated().map { Candidate(label: $1.title, order: $0, payload: $0) }
+        if let m = FuzzyMatcher.best(text, in: windows, threshold: 0.8), !m.isAmbiguous {
+            return " (to raise that window, say \"window …\")"
+        }
+        return " (to type it, hold the dictation key or say \"type …\")"
+    }
+
+    // MARK: escape / unfocus
+
+    /// Esc goes to whatever has focus, so only send it if the app in front
+    /// is still the one from key press. Esc is safe in an app with no AX
+    /// focus (Finder), unlike typed text, so the element is not checked.
+    static func escape(_ s: AXSnapshot, _ r: inout ActionRecord) {
+        guard let app = s.app, focusedApp()?.processIdentifier == app.processIdentifier else {
+            r.result = "cancelled: front app changed since key press; Esc not sent"
+            return
+        }
+        postKey(53, &r) // kVK_Escape
+        r.method = "CGEvent Esc"
+    }
+
+    /// Blur the field focused at key press. AX has no "blur" action: try
+    /// AXFocused=false on the field, then moving focus to its window, and
+    /// report which (if either) the app honoured.
+    static func unfocus(_ s: AXSnapshot, _ r: inout ActionRecord) {
+        guard let app = s.app, let field = s.focused else {
+            r.result = "no-match: nothing focused at key press"
+            return
+        }
+        let axApp = AXElement.app(app.processIdentifier)
+        r.matched = "\(field.role) \(field.label ?? "")"
+        func moved() -> Bool {
+            Thread.sleep(forTimeInterval: 0.05)
+            guard let now = axApp.element(kAXFocusedUIElementAttribute) else { return true }
+            return !(now == field)
+        }
+        let e1 = field.set(kAXFocusedAttribute, kCFBooleanFalse)
+        if e1 == .success, moved() {
+            r.method = "AXFocused=false"
+            r.result = "ok"
+            return
+        }
+        var e2 = AXError.noValue
+        if let window = s.window {
+            e2 = axApp.set(kAXFocusedUIElementAttribute, window.ref)
+            if e2 == .success, moved() {
+                r.method = "app AXFocusedUIElement=window"
+                r.result = "ok"
+                return
+            }
+        }
+        r.method = "AXFocused=false (\(e1.name)), AXFocusedUIElement=window (\(e2.name))"
+        r.result = "unsupported: \(app.localizedName ?? "app") kept focus on \(field.role); try \"escape\""
+    }
+
+    private static func postKey(_ code: CGKeyCode, _ r: inout ActionRecord) {
+        let src = CGEventSource(stateID: .hidSystemState)
+        for down in [true, false] {
+            guard let ev = CGEvent(keyboardEventSource: src, virtualKey: code, keyDown: down) else {
+                r.result = "failed: CGEvent"
+                return
+            }
+            ev.flags = [] // the hotkey's modifiers may still be physically held
+            ev.post(tap: .cghidEventTap)
+        }
+        r.result = "ok"
     }
 
     /// Typed text goes wherever keyboard focus is when it is posted, which

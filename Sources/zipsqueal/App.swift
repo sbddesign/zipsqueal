@@ -3,13 +3,16 @@ import AVFoundation
 import ApplicationServices
 import ZipsquealCore
 
-/// Menu bar app: hold the hotkey, speak, release; the transcript is parsed
-/// and acted on in whichever app was in front when you pressed.
+/// Menu bar app. Hold the command key, speak, release: the transcript is
+/// parsed as a command and acted on in whichever app was in front when you
+/// pressed. Hold the dictation key instead and the transcript is typed.
 final class AppController: NSObject, NSApplicationDelegate {
+    enum Mode: String { case command, dictation }
+
     private let hotkeySpec: HotkeySpec
-    private let dictation: Bool
+    private let dictationSpec: HotkeySpec
     private let usePrompt: Bool
-    private var hotkey: HotKey?
+    private var hotkeys: [HotKey] = []
     private var statusItem: NSStatusItem!
     private var statusLine: NSMenuItem!
     private let panel = ReadoutPanel()
@@ -22,15 +25,16 @@ final class AppController: NSObject, NSApplicationDelegate {
     // `snapshot` lives on `work`, a serial queue, so the snapshot taken at
     // press time is always finished before the release block reads it.
     private var recording = false
+    private var mode = Mode.command
     /// True from key release until the action has run. Presses in that
     /// window are refused, so focus captured at press is never stale.
     private var busy = false
     private var snapshot: AXSnapshot?
     private var flaggedPIDs: Set<pid_t> = []
 
-    init(hotkey: HotkeySpec, dictation: Bool, usePrompt: Bool) {
+    init(hotkey: HotkeySpec, dictationHotkey: HotkeySpec, usePrompt: Bool) {
         hotkeySpec = hotkey
-        self.dictation = dictation
+        dictationSpec = dictationHotkey
         self.usePrompt = usePrompt
     }
 
@@ -55,8 +59,12 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
 
         do {
-            hotkey = try HotKey(hotkeySpec, onPress: { [weak self] in self?.pressed() },
-                                onRelease: { [weak self] in self?.released() })
+            hotkeys = [
+                try HotKey(hotkeySpec, id: 1, onPress: { [weak self] in self?.pressed(.command) },
+                           onRelease: { [weak self] in self?.released(.command) }),
+                try HotKey(dictationSpec, id: 2, onPress: { [weak self] in self?.pressed(.dictation) },
+                           onRelease: { [weak self] in self?.released(.dictation) }),
+            ]
         } catch {
             setStatus("Hotkey: \(error)")
             panel.show("zipsqueal: \(error)")
@@ -83,8 +91,8 @@ final class AppController: NSObject, NSApplicationDelegate {
                 let t = try Transcriber()
                 DispatchQueue.main.async {
                     self.transcriber = t
-                    self.setStatus("Ready: hold \(self.hotkeySpec)\(trusted ? "" : " (grant Accessibility, then relaunch)")")
-                    self.panel.show("zipsqueal ready: hold \(self.hotkeySpec) and speak")
+                    self.setStatus("Ready: \(self.hotkeySpec) commands, \(self.dictationSpec) dictation\(trusted ? "" : " (grant Accessibility, then relaunch)")")
+                    self.panel.show("zipsqueal ready: hold \(self.hotkeySpec) for commands, \(self.dictationSpec) to dictate")
                 }
             } catch {
                 DispatchQueue.main.async {
@@ -93,7 +101,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                 }
             }
         }
-        log.note("launch hotkey=\(hotkeySpec) dictation=\(dictation) prompt=\(usePrompt) ax_trusted=\(trusted) log=\(log.url.path)")
+        log.note("launch hotkey=\(hotkeySpec) dictation_hotkey=\(dictationSpec) prompt=\(usePrompt) ax_trusted=\(trusted) log=\(log.url.path)")
     }
 
     private func flagIfChromium(_ app: NSRunningApplication) {
@@ -110,8 +118,8 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     // MARK: utterance
 
-    private func pressed() {
-        guard !recording else { return } // key repeat
+    private func pressed(_ mode: Mode) {
+        guard !recording else { return } // key repeat, or the other key while one is held
         guard transcriber != nil else {
             panel.show("zipsqueal: model not loaded")
             return
@@ -127,14 +135,15 @@ final class AppController: NSObject, NSApplicationDelegate {
         let front = Actions.focusedApp()
         let focusedAtPress = front.flatMap { AXElement.app($0.processIdentifier).element(kAXFocusedUIElementAttribute) }
         recording = true
-        statusItem.button?.title = "zsq ●"
+        self.mode = mode
+        statusItem.button?.title = mode == .command ? "zsq ●" : "zsq ✎"
         do { try recorder.start() } catch {
             recording = false
             statusItem.button?.title = "zsq"
             panel.show("Mic: \(error)")
             return
         }
-        panel.show("Listening…")
+        panel.show(mode == .command ? "Listening for a command…" : "Dictating…")
 
         // Walk the front window's AX tree while you talk, so the work is
         // done by the time you let go. `work` is idle here (presses are
@@ -142,8 +151,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         work.async { self.snapshot = AXSnapshot.take(app: front, focusedAtPress: focusedAtPress) }
     }
 
-    private func released() {
-        guard recording, let transcriber else { return }
+    private func released(_ mode: Mode) {
+        guard recording, mode == self.mode, let transcriber else { return }
         recording = false
         busy = true
         statusItem.button?.title = "zsq …"
@@ -152,18 +161,20 @@ final class AppController: NSObject, NSApplicationDelegate {
         let firstAudio = recorder.firstBufferMs
         panel.show("Transcribing…")
 
-        let prompt = usePrompt ? vocabularyPrompt(appNames: Actions.runningApps().compactMap(\.localizedName)) : nil
-        let dictation = self.dictation
+        let appNames = Actions.runningApps().compactMap(\.localizedName)
+        // The vocabulary prompt helps commands and would bias dictation.
+        let prompt = usePrompt && mode == .command ? vocabularyPrompt(appNames: appNames) : nil
         work.async {
             let text = transcriber.transcribe(samples, prompt: prompt)
             let tText = ms(since: releasedAt)
             let snap = self.snapshot ?? AXSnapshot.take(app: nil)
             self.snapshot = nil
             // A tap shorter than this is padded to 1 s of silence, and whisper
-            // then tends to invent "Thank you." or "you", which dictation
-            // would type. Drop it.
+            // then tends to invent "Thank you." or "you". Drop it.
             let tooShort = Double(samples.count) / Recorder.sampleRate < 0.3
-            let cmd = tooShort ? .empty : CommandParser.parse(text, dictationFallback: dictation)
+            let cmd: Command = tooShort ? .empty
+                : mode == .command ? CommandParser.parse(text, appNames: appNames)
+                : CommandParser.dictation(text)
             var r = ActionRecord(time: Date(), transcript: text, command: cmd.logName, result: "")
             r.target = cmd.target
             r.frontApp = snap.app?.localizedName

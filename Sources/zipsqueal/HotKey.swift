@@ -10,7 +10,12 @@ final class HotKey {
     private let onPress: () -> Void
     private let onRelease: () -> Void
 
-    init(_ spec: HotkeySpec, onPress: @escaping () -> Void, onRelease: @escaping () -> Void) throws {
+    private let id: UInt32
+
+    /// `id` must be unique per HotKey in the process: every handler sees
+    /// every hotkey event and passes on the ones that aren't its own.
+    init(_ spec: HotkeySpec, id: UInt32, onPress: @escaping () -> Void, onRelease: @escaping () -> Void) throws {
+        self.id = id
         self.onPress = onPress
         self.onRelease = onRelease
 
@@ -22,6 +27,12 @@ final class HotKey {
         var status = InstallEventHandler(GetApplicationEventTarget(), { _, event, user in
             guard let event, let user else { return OSStatus(eventNotHandledErr) }
             let hk = Unmanaged<HotKey>.fromOpaque(user).takeUnretainedValue()
+            var hkID = EventHotKeyID()
+            let got = GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
+                                        nil, MemoryLayout<EventHotKeyID>.size, nil, &hkID)
+            guard got == noErr, hkID.signature == HotKey.signature, hkID.id == hk.id else {
+                return OSStatus(eventNotHandledErr) // another HotKey's event
+            }
             switch GetEventKind(event) {
             case UInt32(kEventHotKeyPressed): hk.onPress()
             case UInt32(kEventHotKeyReleased): hk.onRelease()
@@ -31,8 +42,8 @@ final class HotKey {
         }, types.count, &types, me, &handler)
         guard status == noErr else { throw HotKeyError.status("InstallEventHandler", status) }
 
-        let id = EventHotKeyID(signature: OSType(0x7A73_7121), id: 1) // 'zsq!'
-        status = RegisterEventHotKey(spec.keyCode, spec.modifiers, id, GetApplicationEventTarget(), 0, &ref)
+        let hkID = EventHotKeyID(signature: HotKey.signature, id: id)
+        status = RegisterEventHotKey(spec.keyCode, spec.modifiers, hkID, GetApplicationEventTarget(), 0, &ref)
         guard status == noErr else {
             // eventHotKeyExistsErr (-9878): another app registered the same
             // combination through Carbon. Apps using an event tap (Handy may)
@@ -40,6 +51,8 @@ final class HotKey {
             throw HotKeyError.status("RegisterEventHotKey(\(spec))", status)
         }
     }
+
+    static let signature = OSType(0x7A73_7121) // 'zsq!'
 
     deinit {
         if let ref { UnregisterEventHotKey(ref) }

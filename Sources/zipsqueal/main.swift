@@ -4,11 +4,12 @@ import ZipsquealCore
 
 let usage = """
 usage:
-  zipsqueal [--hotkey option+space] [--no-dictation] [--no-prompt]
-      Menu bar app. Hold the hotkey, speak, release.
-      --hotkey       modifiers + key, e.g. option+space, ctrl+option+space, cmd+shift+f5
-                     (also read from `defaults write zipsqueal hotkey <spec>`)
-      --no-dictation speech that is not a command is dropped instead of typed
+  zipsqueal [--hotkey option+space] [--dictation-hotkey ctrl+option+d] [--no-prompt]
+      Menu bar app. Hold the command key, say a command, release. Hold the
+      dictation key to type what you say instead.
+      --hotkey            command key: modifiers + key, e.g. option+space, cmd+shift+f5
+                          (also `defaults write zipsqueal hotkey <spec>`)
+      --dictation-hotkey  dictation key (also `defaults write zipsqueal dictationHotkey <spec>`)
       --no-prompt    don't bias whisper toward running app names
   zipsqueal axdump [--app <name|bundle-id>]... [--no-flag] [--no-activate] [--max-labels N]
       Markdown dump of each test app's front-window AX tree, before and after
@@ -65,21 +66,25 @@ case "transcribe":
 
 case "parse":
     args.removeFirst()
-    let cmd = CommandParser.parse(args.joined(separator: " "))
+    let cmd = CommandParser.parse(args.joined(separator: " "),
+                                  appNames: Actions.runningApps().compactMap(\.localizedName))
     print("\(cmd.logName)\(cmd.target.map { ": \($0)" } ?? "")")
     exit(0)
 
 default:
     let usePrompt = !takeFlag("--no-prompt")
-    let dictation = !takeFlag("--no-dictation")
-    let spec = takeValue("--hotkey") ?? UserDefaults.standard.string(forKey: "hotkey") ?? "option+space"
+    let spec = takeValue("--hotkey") ?? UserDefaults.standard.string(forKey: "hotkey") ?? HotkeySpec.default.description
+    let dspec = takeValue("--dictation-hotkey") ?? UserDefaults.standard.string(forKey: "dictationHotkey")
+        ?? HotkeySpec.defaultDictation.description
     guard args.isEmpty else { fail("unknown arguments: \(args)\n\n\(usage)") }
-    let hotkey: HotkeySpec
+    let hotkey: HotkeySpec, dictationHotkey: HotkeySpec
     do { hotkey = try HotkeySpec.parse(spec) } catch { fail("bad hotkey \"\(spec)\": \(error)") }
+    do { dictationHotkey = try HotkeySpec.parse(dspec) } catch { fail("bad dictation hotkey \"\(dspec)\": \(error)") }
+    guard (hotkey.keyCode, hotkey.modifiers) != (dictationHotkey.keyCode, dictationHotkey.modifiers) else { fail("command and dictation hotkeys are both \(hotkey)") }
 
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory) // menu bar only, no Dock icon, never steals focus
-    let controller = AppController(hotkey: hotkey, dictation: dictation, usePrompt: usePrompt)
+    let controller = AppController(hotkey: hotkey, dictationHotkey: dictationHotkey, usePrompt: usePrompt)
     app.delegate = controller
     app.run()
 }
@@ -97,7 +102,7 @@ enum TranscribeFile {
             let t1 = DispatchTime.now()
             let text = tr.transcribe(samples, prompt: prompt)
             let runMs = ms(since: t1)
-            let cmd = CommandParser.parse(text)
+            let cmd = CommandParser.parse(text, appNames: AXDump.testApps.map(\.name))
             print("""
             model: \(tr.modelPath)
             audio: \(round1(Double(samples.count) / Recorder.sampleRate * 1000)) ms
