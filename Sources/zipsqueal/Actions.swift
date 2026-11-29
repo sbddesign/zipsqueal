@@ -40,8 +40,45 @@ enum Actions {
         case .previousField:
             stepField(forward: false, snapshot, &r)
         case let .type(text), let .dictation(text):
+            guard focusUnchanged(since: snapshot, &r) else { return }
             typeText(text, &r)
         }
+    }
+
+    /// Typed text goes wherever keyboard focus is when it is posted, which
+    /// can differ from where it was at key press (a click, a notification
+    /// taking focus, a new message moving the selection). Refuse unless the
+    /// app, and the focused element when AX exposes one, are still the ones
+    /// captured at key press. `click` and the field commands don't need
+    /// this: they act on elements from the snapshot directly.
+    static func focusUnchanged(since s: AXSnapshot, _ r: inout ActionRecord) -> Bool {
+        let now = focusedApp()
+        let nowElement = s.app.flatMap { AXElement.app($0.processIdentifier).element(kAXFocusedUIElementAttribute) }
+        switch focusDecision(pressApp: s.app?.processIdentifier, nowApp: now?.processIdentifier,
+                             pressElement: s.focused, nowElement: nowElement) {
+        case .ok:
+            return true
+        case .appLevelOnly:
+            r.method = "app-level focus check only"
+            return true
+        case .noAppAtPress:
+            r.result = "cancelled: no front app at key press; nothing typed"
+        case .appChanged:
+            r.result = "cancelled: focus moved from \(s.app?.localizedName ?? "?") to \(now?.localizedName ?? "nothing"); nothing typed"
+        case .elementChanged:
+            let what = nowElement.map { "\($0.role) \($0.label ?? "")" } ?? "nothing"
+            r.result = "cancelled: focus moved within \(s.app?.localizedName ?? "?") (from \(s.focused?.role ?? "?") to \(what)); nothing typed"
+        }
+        return false
+    }
+
+    /// An ambiguous match is not acted on: two distinct "Remove" buttons, or
+    /// two names within the matcher's margin, would be a coin flip.
+    private static func refuseIfAmbiguous<P>(_ m: Match<P>, _ r: inout ActionRecord) -> Bool {
+        guard m.isAmbiguous else { return false }
+        let labels = ([m.candidate] + m.contenders).prefix(5).map { "\"\($0.label)\"" }.joined(separator: ", ")
+        r.result = "ambiguous: \(1 + m.contenders.count) matches (\(labels)); nothing done"
+        return true
     }
 
     // MARK: switch to
@@ -54,6 +91,7 @@ enum Actions {
             return
         }
         note(m, &r)
+        if refuseIfAmbiguous(m, &r) { return }
         let app = apps[m.candidate.payload]
         // From a background accessory app, NSRunningApplication.activate is
         // advisory on macOS 14+ (cooperative activation) and can be ignored.
@@ -96,6 +134,7 @@ enum Actions {
             return
         }
         note(m, &r)
+        if refuseIfAmbiguous(m, &r) { return }
         let w = s.windowTitles[m.candidate.payload].element
         let raise = w.perform(kAXRaiseAction)
         let main = w.set(kAXMainAttribute, kCFBooleanTrue)
@@ -106,13 +145,14 @@ enum Actions {
     // MARK: click
 
     static func click(_ spoken: String, _ s: AXSnapshot, _ r: inout ActionRecord) {
-        let pressables = s.pressables
+        let pressables = s.clickTargets
         let cands = pressables.enumerated().map { Candidate(label: $1.label ?? "", order: $0, payload: $0) }
         guard let m = FuzzyMatcher.best(spoken, in: cands) else {
             r.result = "no-match (\(pressables.count) labeled pressables)"
             return
         }
         note(m, &r)
+        if refuseIfAmbiguous(m, &r) { return }
         let err = pressables[m.candidate.payload].element.perform(kAXPressAction)
         r.method = "AXPress"
         r.result = err == .success ? "ok" : "failed: \(err.name)"
@@ -171,7 +211,7 @@ enum Actions {
                 ev.post(tap: .cghidEventTap)
             }
         }
-        r.method = "CGEvent unicode"
+        r.method = r.method.map { "CGEvent unicode (\($0))" } ?? "CGEvent unicode"
         r.result = "ok"
         r.matched = "\(text.count) chars"
     }

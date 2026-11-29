@@ -18,9 +18,14 @@ public struct Candidate<Payload>: Sendable where Payload: Sendable {
 public struct Match<Payload>: Sendable where Payload: Sendable {
     public let candidate: Candidate<Payload>
     public let score: Double
-    /// Next-best candidate with a different label, if it scored within
-    /// `FuzzyMatcher.ambiguityMargin`. Logged so the report can count near-misses.
-    public let runnerUp: Candidate<Payload>?
+    /// Other candidates scoring within `FuzzyMatcher.ambiguityMargin` of the
+    /// top one, best first. Same-label candidates count: two distinct
+    /// "Remove" buttons are as ambiguous as "Bat" vs "Hat". Callers that
+    /// act on the match must not act when this is non-empty.
+    public let contenders: [Candidate<Payload>]
+
+    public var runnerUp: Candidate<Payload>? { contenders.first }
+    public var isAmbiguous: Bool { !contenders.isEmpty }
 }
 
 public enum FuzzyMatcher {
@@ -67,8 +72,9 @@ public enum FuzzyMatcher {
         return best
     }
 
-    /// Best candidate scoring at least `threshold`. Ties go to the label
-    /// closest in length to what was said, then to the lowest `order`.
+    /// Best candidate scoring at least `threshold`. Ranking ties go to the
+    /// label closest in length to what was said, then to the lowest `order`,
+    /// but a tie (or near-tie) is also reported in `contenders`.
     public static func best<P>(
         _ spoken: String,
         in candidates: [Candidate<P>],
@@ -76,11 +82,8 @@ public enum FuzzyMatcher {
     ) -> Match<P>? {
         let ranked = rank(spoken, in: candidates).filter { $0.1 >= threshold }
         guard let top = ranked.first else { return nil }
-        let topLabel = Normalize.words(top.0.label)
-        let runnerUp = ranked.dropFirst().first {
-            Normalize.words($0.0.label) != topLabel && top.1 - $0.1 <= ambiguityMargin
-        }?.0
-        return Match(candidate: top.0, score: top.1, runnerUp: runnerUp)
+        let contenders = ranked.dropFirst().prefix { top.1 - $0.1 <= ambiguityMargin }.map(\.0)
+        return Match(candidate: top.0, score: top.1, contenders: contenders)
     }
 
     public static func rank<P>(_ spoken: String, in candidates: [Candidate<P>]) -> [(Candidate<P>, Double)] {

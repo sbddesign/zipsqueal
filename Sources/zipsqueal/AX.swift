@@ -1,9 +1,10 @@
 import AppKit
 import ApplicationServices
+import ZipsquealCore
 
 /// Thin wrapper over AXUIElement. Every call can fail (app busy, element gone,
 /// no permission); failures read as nil.
-struct AXElement: @unchecked Sendable {
+struct AXElement: Equatable, @unchecked Sendable {
     let ref: AXUIElement
 
     static func app(_ pid: pid_t) -> AXElement { AXElement(ref: AXUIElementCreateApplication(pid)) }
@@ -91,6 +92,8 @@ struct AXNode: @unchecked Sendable {
     let label: String?
     let actions: [String]
     let depth: Int
+    /// Index of the parent in `AXSnapshot.nodes`; nil for the window.
+    let parent: Int?
 
     var pressable: Bool { actions.contains(kAXPressAction) }
     var isTextInput: Bool {
@@ -107,8 +110,19 @@ struct AXSnapshot: @unchecked Sendable {
     let nodes: [AXNode]
     let truncated: Bool
     let elapsedMs: Double
+    /// The element with keyboard focus at key press: where dictation is meant to go.
+    let focused: AXElement?
 
     var pressables: [AXNode] { nodes.filter { $0.pressable && $0.label != nil } }
+
+    /// Labeled pressables for `click`, minus wrappers: when a pressable
+    /// group and the button inside it share a label (common in Electron and
+    /// web trees), they are one control, so keep only the innermost.
+    var clickTargets: [AXNode] {
+        clickTargetIndices(labels: nodes.map(\.label), pressable: nodes.map(\.pressable), parent: nodes.map(\.parent))
+            .map { nodes[$0] }
+    }
+
     var textInputs: [AXNode] { nodes.filter(\.isTextInput) }
 
     static let maxNodes = 4000
@@ -117,30 +131,33 @@ struct AXSnapshot: @unchecked Sendable {
     static func take(app: NSRunningApplication?) -> AXSnapshot {
         let start = DispatchTime.now()
         guard let app else {
-            return AXSnapshot(app: nil, window: nil, windowTitles: [], nodes: [], truncated: false, elapsedMs: 0)
+            return AXSnapshot(app: nil, window: nil, windowTitles: [], nodes: [], truncated: false, elapsedMs: 0, focused: nil)
         }
         let axApp = AXElement.app(app.processIdentifier)
         let windows = axApp.elements(kAXWindowsAttribute)
         let titles = windows.compactMap { w in w.string(kAXTitleAttribute).map { (title: $0, element: w) } }
+        let focused = axApp.element(kAXFocusedUIElementAttribute)
         let window = axApp.element(kAXFocusedWindowAttribute) ?? axApp.element(kAXMainWindowAttribute) ?? windows.first
         var nodes: [AXNode] = []
         var truncated = false
         if let window {
-            truncated = walk(window, depth: 0, into: &nodes)
+            truncated = walk(window, depth: 0, parent: nil, into: &nodes)
         }
         let ms = Double(DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1e6
-        return AXSnapshot(app: app, window: window, windowTitles: titles, nodes: nodes, truncated: truncated, elapsedMs: ms)
+        return AXSnapshot(app: app, window: window, windowTitles: titles, nodes: nodes, truncated: truncated, elapsedMs: ms,
+                          focused: focused)
     }
 
     /// Depth-first, so `nodes` is in tree (roughly reading/tab) order.
     /// Returns true if a limit cut the walk short.
-    private static func walk(_ el: AXElement, depth: Int, into nodes: inout [AXNode]) -> Bool {
+    private static func walk(_ el: AXElement, depth: Int, parent: Int?, into nodes: inout [AXNode]) -> Bool {
         if nodes.count >= maxNodes || depth > maxDepth { return true }
+        let me = nodes.count
         nodes.append(AXNode(element: el, role: el.role, subrole: el.subrole, label: el.label,
-                            actions: el.actions, depth: depth))
+                            actions: el.actions, depth: depth, parent: parent))
         var cut = false
         for kid in el.children {
-            if walk(kid, depth: depth + 1, into: &nodes) { cut = true }
+            if walk(kid, depth: depth + 1, parent: me, into: &nodes) { cut = true }
             if nodes.count >= maxNodes { return true }
         }
         return cut

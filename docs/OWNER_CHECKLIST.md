@@ -7,7 +7,9 @@ About 30–40 minutes at the Mac. You need to grant permissions and do the speak
 - [ ] **Quit Handy**, or move its Transcribe key off Option+Space (Handy › Settings). Both apps react to the same key otherwise.
 - [ ] Open all seven test apps, each on a typical screen: Brave (a normal web page), Buzz (a channel), Signal (a chat), Hermes, Obsidian (a note), cmux, Terminal.
 
-## 1. Build and launch (5 min)
+## 1. Build (5 min)
+
+Don't open Zipsqueal yet. The menu app turns on the Electron/Chromium accessibility flag in every such app it sees, and step 2 needs the apps without it.
 
 ```sh
 cd zipsqueal
@@ -15,20 +17,17 @@ scripts/fetch-model.sh
 swift test
 scripts/bundle.sh
 scripts/check-no-network.sh
-open build/Zipsqueal.app
 ```
 
 - [ ] `swift test` passes and `check-no-network.sh` prints "no network symbols" twice.
-- [ ] macOS asks for Accessibility. Grant it under System Settings › Privacy & Security › Accessibility.
-- [ ] Quit Zipsqueal (menu bar `zsq` › Quit) and open it again.
-- [ ] Hold Option+Space and say anything. macOS asks for Microphone. Allow it.
-- [ ] The readout in the top right corner says "zipsqueal ready". The `zsq` menu says "Ready: hold option+space".
 
-If the readout says the hotkey failed, or Handy also reacts when you hold Option+Space, Handy still has the key. Quit Handy and relaunch Zipsqueal.
+## 2. AX dump, before the menu app runs (5 min)
 
-## 2. AX dump (5 min)
+The agents could not run this: they have no Accessibility permission.
 
-The agents could not run this: they have no Accessibility permission. Run it from Terminal after you grant Terminal Accessibility (or use `--app` one app at a time):
+- [ ] Make sure Zipsqueal is not running (no `zsq` in the menu bar).
+- [ ] **Quit and reopen** Brave, Buzz, Signal, Hermes, Obsidian and cmux. The flag stays on in an app until it quits, so a fresh launch is the only clean "before". Open each on a typical screen again.
+- [ ] Grant Terminal Accessibility (System Settings › Privacy & Security › Accessibility), then run:
 
 ```sh
 build/Zipsqueal.app/Contents/MacOS/zipsqueal axdump > /tmp/axdump.md
@@ -36,10 +35,23 @@ build/Zipsqueal.app/Contents/MacOS/zipsqueal axdump > /tmp/axdump.md
 
 It brings each app to the front in turn. Don't touch anything until it finishes (about 20 s). Then:
 
+- [ ] If any app section says **Baseline unavailable**, or the top says the menu app is running, quit and reopen that app and run `zipsqueal axdump --app <name>` for it again.
 - [ ] **Read /tmp/axdump.md for private text** (contact names, chat titles, page titles). Redact anything you don't want in the repo.
 - [ ] Paste it into the "AX dump" section of `docs/SPIKE_AX_COVERAGE.md`, or send it to the PM in Buzz.
+- [ ] You can remove Terminal from the Accessibility list again afterwards.
 
-Note: the dump turns on the Electron/Chromium accessibility flag in each app. It stays on until that app quits. So for an untouched "before" number, quit and reopen an app before you dump it.
+## 2b. Launch the menu app (3 min)
+
+```sh
+open build/Zipsqueal.app
+```
+
+- [ ] macOS asks for Accessibility for Zipsqueal. Grant it.
+- [ ] Quit Zipsqueal (menu bar `zsq` › Quit) and open it again.
+- [ ] Hold Option+Space and say anything. macOS asks for Microphone. Allow it.
+- [ ] The readout in the top right corner says "zipsqueal ready". The `zsq` menu says "Ready: hold option+space".
+
+If the readout says the hotkey failed, or Handy also reacts when you hold Option+Space, Handy still has the key. Quit Handy and relaunch Zipsqueal.
 
 ## 3. Voice script (20–30 min)
 
@@ -72,6 +84,13 @@ Suggested buttons. Use whatever is really on screen:
 - **Obsidian:** "click new note", "click search", a file name in the sidebar
 - **cmux:** a tab or workspace name
 - **Terminal:** expect little to press. "type ls" is the real test here.
+
+Two safety checks. Run them once, in any app with text fields. Use something disposable, like two new TextEdit documents side by side:
+
+| # | Do | Expect |
+|---|---|---|
+| S1 | Click into document A. Hold Option+Space, say "type focus test", and **while still holding**, click into document B. Then release. | The readout says `cancelled: focus moved …`. Nothing is typed in either document. |
+| S2 | Find a screen with two buttons of the same name (for example two "Remove" or "Delete" buttons in a list), and say "click remove". | The readout says `ambiguous: 2 matches …`. Nothing is pressed. |
 
 Then fill in the numbers:
 

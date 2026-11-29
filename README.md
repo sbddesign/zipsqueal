@@ -58,7 +58,7 @@ $Z parse "click send"     # how a transcript parses
 scripts/summarize-log.py  # per-app, per-command success and latency from the action log
 ```
 
-`axdump` needs Accessibility for whatever runs it. Run it from Terminal and grant Terminal, or run the binary inside the bundle.
+For a real before/after, run `axdump` while the menu app is **not** running and after reopening the target apps. The menu app turns the Chromium/Electron flag on, and it stays on until each app quits. `axdump` needs Accessibility for whatever runs it. Run it from Terminal and grant Terminal, or run the binary inside the bundle.
 
 ## Layout
 
@@ -71,6 +71,7 @@ scripts/summarize-log.py  # per-app, per-command success and latency from the ac
 
 - Commands act on the front window only. Menus, sheets and popovers that open in a separate AX window are not walked.
 - The tree walk stops at 4,000 elements.
-- `click` picks the first match in tree order when two elements share a label.
+- `click`, `window` and `switch to` do nothing when two targets tie or come within the matcher's margin (for example two "Remove" buttons). They log `ambiguous` instead. Number hints are the planned answer.
+- Typing and dictation are cancelled if keyboard focus moved between key press and posting the text.
 - `switch to` only reaches apps that are already running.
 - zipsqueal sets the Chromium/Electron accessibility flags (`AXManualAccessibility`, `AXEnhancedUserInterface`) on each Chromium-family app the first time it comes to the front. `AXEnhancedUserInterface` is known to turn off window animations in that app until it restarts.

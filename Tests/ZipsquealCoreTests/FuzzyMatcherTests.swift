@@ -55,21 +55,29 @@ final class FuzzyMatcherTests: XCTestCase {
         XCTAssertEqual(m?.candidate.label, "Reply to message")
     }
 
-    func testDuplicateLabelsPickTreeOrderAndAreNotAmbiguous() {
-        let m = FuzzyMatcher.best("reply", in: cands(["Reply", "Reply"]))
-        XCTAssertEqual(m?.candidate.order, 0)
-        XCTAssertNil(m?.runnerUp)
+    func testDuplicateLabelsAreAmbiguous() {
+        // Two distinct "Remove" buttons: pressing either is a guess.
+        let m = FuzzyMatcher.best("remove", in: cands(["Remove", "Cancel", "Remove"]))
+        XCTAssertEqual(m?.isAmbiguous, true)
+        XCTAssertEqual(m?.contenders.map(\.order), [2])
+    }
+
+    func testClearWinnerIsNotAmbiguous() {
+        let m = FuzzyMatcher.best("send", in: cands(["Send", "Send later", "Resend"]))
+        XCTAssertEqual(m?.candidate.label, "Send")
+        XCTAssertEqual(m?.isAmbiguous, false)
     }
 
     func testNearTieReportsRunnerUp() {
         let m = FuzzyMatcher.best("new tab", in: cands(["New tab", "New tabs"]))
         XCTAssertEqual(m?.candidate.label, "New tab")
-        XCTAssertNil(m?.runnerUp, "an exact match is not within the margin of a fuzzy one")
+        XCTAssertEqual(m?.isAmbiguous, false, "an exact match is not within the margin of a fuzzy one")
 
         // "cat" is one edit from both: a coin flip the log should show.
         let near = FuzzyMatcher.best("cat", in: cands(["Bat", "Hat"]))
         XCTAssertEqual(near?.candidate.label, "Bat")
         XCTAssertEqual(near?.runnerUp?.label, "Hat")
+        XCTAssertEqual(near?.isAmbiguous, true)
     }
 
     func testLevenshtein() {
