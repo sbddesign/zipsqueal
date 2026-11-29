@@ -1,0 +1,136 @@
+import AppKit
+import AVFoundation
+import ZipsquealCore
+
+let usage = """
+usage:
+  zipsqueal [--hotkey option+space] [--no-dictation] [--no-prompt]
+      Menu bar app. Hold the hotkey, speak, release.
+      --hotkey       modifiers + key, e.g. option+space, ctrl+option+space, cmd+shift+f5
+                     (also read from `defaults write zipsqueal hotkey <spec>`)
+      --no-dictation speech that is not a command is dropped instead of typed
+      --no-prompt    don't bias whisper toward running app names
+  zipsqueal axdump [--app <name|bundle-id>]... [--no-flag] [--no-activate] [--max-labels N]
+      Markdown dump of each test app's front-window AX tree, before and after
+      the Chromium/Electron accessibility flag.
+  zipsqueal transcribe <audio-file> [--no-prompt]
+      Transcribe a file with the local model and time it (no mic, no AX).
+  zipsqueal parse <text>
+      Show how a transcript parses.
+
+"""
+
+func fail(_ msg: String) -> Never {
+    FileHandle.standardError.write(Data((msg + "\n").utf8))
+    exit(64)
+}
+
+var args = Array(CommandLine.arguments.dropFirst())
+
+func takeValue(_ flag: String) -> String? {
+    guard let i = args.firstIndex(of: flag) else { return nil }
+    guard i + 1 < args.count else { fail("\(flag) needs a value") }
+    let v = args[i + 1]
+    args.removeSubrange(i...(i + 1))
+    return v
+}
+
+func takeFlag(_ flag: String) -> Bool {
+    guard let i = args.firstIndex(of: flag) else { return false }
+    args.remove(at: i)
+    return true
+}
+
+if takeFlag("--help") || takeFlag("-h") {
+    print(usage)
+    exit(0)
+}
+
+switch args.first {
+case "axdump":
+    args.removeFirst()
+    var o = AXDump.Options()
+    while let a = takeValue("--app") { o.apps.append(a) }
+    o.setFlag = !takeFlag("--no-flag")
+    o.activate = !takeFlag("--no-activate")
+    if let n = takeValue("--max-labels") { o.maxLabels = Int(n) ?? o.maxLabels }
+    guard args.isEmpty else { fail("unknown arguments: \(args)\n\n\(usage)") }
+    exit(AXDump.run(o))
+
+case "transcribe":
+    args.removeFirst()
+    let usePrompt = !takeFlag("--no-prompt")
+    guard args.count == 1 else { fail(usage) }
+    exit(TranscribeFile.run(path: args[0], usePrompt: usePrompt))
+
+case "parse":
+    args.removeFirst()
+    let cmd = CommandParser.parse(args.joined(separator: " "))
+    print("\(cmd.logName)\(cmd.target.map { ": \($0)" } ?? "")")
+    exit(0)
+
+default:
+    let usePrompt = !takeFlag("--no-prompt")
+    let dictation = !takeFlag("--no-dictation")
+    let spec = takeValue("--hotkey") ?? UserDefaults.standard.string(forKey: "hotkey") ?? "option+space"
+    guard args.isEmpty else { fail("unknown arguments: \(args)\n\n\(usage)") }
+    let hotkey: HotkeySpec
+    do { hotkey = try HotkeySpec.parse(spec) } catch { fail("bad hotkey \"\(spec)\": \(error)") }
+
+    let app = NSApplication.shared
+    app.setActivationPolicy(.accessory) // menu bar only, no Dock icon, never steals focus
+    let controller = AppController(hotkey: hotkey, dictation: dictation, usePrompt: usePrompt)
+    app.delegate = controller
+    app.run()
+}
+
+enum TranscribeFile {
+    static func run(path: String, usePrompt: Bool) -> Int32 {
+        do {
+            let samples = try load(path)
+            let t0 = DispatchTime.now()
+            let tr = try Transcriber()
+            let loadMs = ms(since: t0)
+            let prompt = usePrompt ? vocabularyPrompt(appNames: AXDump.testApps.map(\.name)) : nil
+            // First call warms up Metal; time the second.
+            _ = tr.transcribe(samples, prompt: prompt)
+            let t1 = DispatchTime.now()
+            let text = tr.transcribe(samples, prompt: prompt)
+            let runMs = ms(since: t1)
+            let cmd = CommandParser.parse(text)
+            print("""
+            model: \(tr.modelPath)
+            audio: \(round1(Double(samples.count) / Recorder.sampleRate * 1000)) ms
+            load: \(Int(loadMs)) ms, transcribe (warm): \(Int(runMs)) ms
+            transcript: \(text)
+            parsed: \(cmd.logName)\(cmd.target.map { ": \($0)" } ?? "")
+            """)
+            return 0
+        } catch {
+            FileHandle.standardError.write(Data("transcribe: \(error)\n".utf8))
+            return 1
+        }
+    }
+
+    /// Any file AVAudioFile reads, resampled to 16 kHz mono Float32.
+    static func load(_ path: String) throws -> [Float] {
+        let file = try AVAudioFile(forReading: URL(fileURLWithPath: path))
+        let out = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Recorder.sampleRate, channels: 1, interleaved: false)!
+        guard let conv = AVAudioConverter(from: file.processingFormat, to: out),
+              let inBuf = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length))
+        else { throw NSError(domain: "zipsqueal", code: 1, userInfo: [NSLocalizedDescriptionKey: "unsupported audio format"]) }
+        try file.read(into: inBuf)
+        let cap = AVAudioFrameCount(Double(inBuf.frameLength) * out.sampleRate / file.processingFormat.sampleRate) + 1024
+        let outBuf = AVAudioPCMBuffer(pcmFormat: out, frameCapacity: cap)!
+        var fed = false
+        var err: NSError?
+        conv.convert(to: outBuf, error: &err) { _, status in
+            if fed { status.pointee = .endOfStream; return nil }
+            fed = true
+            status.pointee = .haveData
+            return inBuf
+        }
+        if let err { throw err }
+        return Array(UnsafeBufferPointer(start: outBuf.floatChannelData![0], count: Int(outBuf.frameLength)))
+    }
+}

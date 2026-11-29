@@ -1,0 +1,109 @@
+# Owner checklist: zipsqueal spike live test
+
+About 30–40 minutes at the Mac. You need to grant permissions and do the speaking, so nobody else can run this. Write down what you see. Don't tidy it up: a failure is as useful as a success.
+
+## 0. Before you start
+
+- [ ] **Quit Handy**, or move its Transcribe key off Option+Space (Handy › Settings). Both apps react to the same key otherwise.
+- [ ] Open all seven test apps, each on a typical screen: Brave (a normal web page), Buzz (a channel), Signal (a chat), Hermes, Obsidian (a note), cmux, Terminal.
+
+## 1. Build (5 min)
+
+Don't open Zipsqueal yet. The menu app turns on the Electron/Chromium accessibility flag in every such app it sees, and step 2 needs the apps without it.
+
+```sh
+cd zipsqueal
+scripts/fetch-model.sh
+swift test
+scripts/bundle.sh
+scripts/check-no-network.sh
+```
+
+- [ ] `swift test` passes and `check-no-network.sh` prints "no network symbols" twice.
+
+## 2. AX dump, before the menu app runs (5 min)
+
+The agents could not run this: they have no Accessibility permission.
+
+- [ ] Make sure Zipsqueal is not running (no `zsq` in the menu bar).
+- [ ] **Quit and reopen** Brave, Buzz, Signal, Hermes, Obsidian and cmux. The flag stays on in an app until it quits, so a fresh launch is the only clean "before". Open each on a typical screen again.
+- [ ] Grant Terminal Accessibility (System Settings › Privacy & Security › Accessibility), then run:
+
+```sh
+build/Zipsqueal.app/Contents/MacOS/zipsqueal axdump > /tmp/axdump.md
+```
+
+It brings each app to the front in turn. Don't touch anything until it finishes (about 20 s). Then:
+
+- [ ] If any app section says **Baseline unavailable**, or the top says the menu app is running, quit and reopen that app and run `zipsqueal axdump --app <name>` for it again.
+- [ ] **Read /tmp/axdump.md for private text** (contact names, chat titles, page titles). Redact anything you don't want in the repo.
+- [ ] Paste it into the "AX dump" section of `docs/SPIKE_AX_COVERAGE.md`, or send it to the PM in Buzz.
+- [ ] You can remove Terminal from the Accessibility list again afterwards.
+
+## 2b. Launch the menu app (3 min)
+
+```sh
+open build/Zipsqueal.app
+```
+
+- [ ] macOS asks for Accessibility for Zipsqueal. Grant it.
+- [ ] Quit Zipsqueal (menu bar `zsq` › Quit) and open it again.
+- [ ] Hold Option+Space and say anything. macOS asks for Microphone. Allow it.
+- [ ] The readout in the top right corner says "zipsqueal ready". The `zsq` menu says "Ready: hold option+space".
+
+If the readout says the hotkey failed, or Handy also reacts when you hold Option+Space, Handy still has the key. Quit Handy and relaunch Zipsqueal.
+
+## 3. Voice script (20–30 min)
+
+Mark the log first, so the summary only counts this session:
+
+```sh
+date -u +%Y-%m-%dT%H:%M:%S    # note this time
+```
+
+Run every line below in each app. Bring the app to the front yourself (click it) before each block. For `click`, use the label of a button you can see. The suggestions are guesses. After each command, glance at the readout and mark ✓ (did the right thing), ✗ (wrong thing or nothing), or ~ (right thing, but slow or after a retry).
+
+| # | Say | Expect |
+|---|---|---|
+| 1 | "switch to Terminal" (from inside the app) | Terminal comes to the front |
+| 2 | "switch to *<this app>*" | back to the app |
+| 3 | "window *<title of another window>*" (open a second window first, where the app has them) | that window raises |
+| 4 | "click *<a visible button>*" | that button is pressed |
+| 5 | "click *<a second button>*" | that button is pressed |
+| 6 | click into a text field, then "next field" | focus moves to the next input |
+| 7 | "previous field" | focus moves back |
+| 8 | in a text field: "type hello from zipsqueal" | the text appears |
+| 9 | in a text field, say a normal sentence | the sentence is typed |
+
+Suggested buttons. Use whatever is really on screen:
+
+- **Brave:** "click reload", "click new tab", "click back"
+- **Buzz:** a channel name in the sidebar, "click send"
+- **Signal:** a chat name, "click new chat" or the compose button
+- **Hermes:** any sidebar or toolbar button
+- **Obsidian:** "click new note", "click search", a file name in the sidebar
+- **cmux:** a tab or workspace name
+- **Terminal:** expect little to press. "type ls" is the real test here.
+
+Two safety checks. Run them once, in any app with text fields. Use something disposable, like two new TextEdit documents side by side:
+
+| # | Do | Expect |
+|---|---|---|
+| S1 | Click into document A. Hold Option+Space, say "type focus test", and **while still holding**, click into document B. Then release. | The readout says `cancelled: focus moved …`. Nothing is typed in either document. |
+| S1b | Say a long sentence into document A and release. **Right away**, before the readout shows the result, press Option+Space again. | The readout says `Busy: … Not listening`, and nothing from the second press is recorded or typed. The first sentence lands in A only. |
+| S2 | Find a screen with two buttons of the same name (for example two "Remove" or "Delete" buttons in a list), and say "click remove". | The readout says `ambiguous: 2 matches …`. Nothing is pressed. |
+
+Then fill in the numbers:
+
+```sh
+scripts/summarize-log.py --since <the time you noted>
+```
+
+- [ ] Paste the summary table into the "Measured latency" section of the report.
+- [ ] Fill in one row per app in the coverage table, using your ✓/✗/~ marks and the log's `result` column.
+- [ ] Note anything odd: the readout taking focus, typing landing in the wrong place, the first word cut off, the wrong app, etc.
+
+## 4. Hand back
+
+- [ ] Commit the filled-in `docs/SPIKE_AX_COVERAGE.md` to the branch, or send the files (`/tmp/axdump.md`, the summary output and your marks) in the Buzz thread and the PM will fill it in.
+- [ ] Turn Handy's hotkey back on.
