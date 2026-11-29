@@ -49,7 +49,7 @@ enum Actions {
     /// can differ from where it was at key press (a click, a notification
     /// taking focus, a new message moving the selection). Refuse unless the
     /// app, and the focused element when AX exposes one, are still the ones
-    /// captured at key press. `click` and the field commands don't need
+    /// captured in the hotkey press handler. `click` and the field commands don't need
     /// this: they act on elements from the snapshot directly.
     static func focusUnchanged(since s: AXSnapshot, _ r: inout ActionRecord) -> Bool {
         let now = focusedApp()
@@ -59,8 +59,9 @@ enum Actions {
         case .ok:
             return true
         case .appLevelOnly:
-            r.method = "app-level focus check only"
-            return true
+            // Without a focused element AX can't tell two windows or fields
+            // of one app apart, so the destination can't be verified.
+            r.result = "unsupported: \(s.app?.localizedName ?? "app") exposes no focused element, destination unverifiable; nothing typed"
         case .noAppAtPress:
             r.result = "cancelled: no front app at key press; nothing typed"
         case .appChanged:
@@ -211,7 +212,7 @@ enum Actions {
                 ev.post(tap: .cghidEventTap)
             }
         }
-        r.method = r.method.map { "CGEvent unicode (\($0))" } ?? "CGEvent unicode"
+        r.method = "CGEvent unicode"
         r.result = "ok"
         r.matched = "\(text.count) chars"
     }

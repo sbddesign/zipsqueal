@@ -72,6 +72,7 @@ For a real before/after, run `axdump` while the menu app is **not** running and 
 - Commands act on the front window only. Menus, sheets and popovers that open in a separate AX window are not walked.
 - The tree walk stops at 4,000 elements.
 - `click`, `window` and `switch to` do nothing when two targets tie or come within the matcher's margin (for example two "Remove" buttons). They log `ambiguous` instead. Number hints are the planned answer.
-- Typing and dictation are cancelled if keyboard focus moved between key press and posting the text.
+- Typing and dictation are cancelled if keyboard focus moved between key press and posting the text. They are also skipped, and logged as `unsupported`, in apps that expose no focused element, because the destination can't be verified there.
+- While one command is being transcribed and run, a new press is refused (the readout says "Busy"). That way the focus captured at the press is always current.
 - `switch to` only reaches apps that are already running.
 - zipsqueal sets the Chromium/Electron accessibility flags (`AXManualAccessibility`, `AXEnhancedUserInterface`) on each Chromium-family app the first time it comes to the front. `AXEnhancedUserInterface` is known to turn off window animations in that app until it restarts.

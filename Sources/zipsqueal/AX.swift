@@ -128,7 +128,10 @@ struct AXSnapshot: @unchecked Sendable {
     static let maxNodes = 4000
     static let maxDepth = 60
 
-    static func take(app: NSRunningApplication?) -> AXSnapshot {
+    /// Snapshot of `app`'s front window. `focusedAtPress` is the focused
+    /// element read in the hotkey press handler; the walk itself may run
+    /// later on the work queue, by which time focus may have moved.
+    static func take(app: NSRunningApplication?, focusedAtPress: AXElement?) -> AXSnapshot {
         let start = DispatchTime.now()
         guard let app else {
             return AXSnapshot(app: nil, window: nil, windowTitles: [], nodes: [], truncated: false, elapsedMs: 0, focused: nil)
@@ -136,7 +139,7 @@ struct AXSnapshot: @unchecked Sendable {
         let axApp = AXElement.app(app.processIdentifier)
         let windows = axApp.elements(kAXWindowsAttribute)
         let titles = windows.compactMap { w in w.string(kAXTitleAttribute).map { (title: $0, element: w) } }
-        let focused = axApp.element(kAXFocusedUIElementAttribute)
+        let focused = focusedAtPress
         let window = axApp.element(kAXFocusedWindowAttribute) ?? axApp.element(kAXMainWindowAttribute) ?? windows.first
         var nodes: [AXNode] = []
         var truncated = false
@@ -146,6 +149,11 @@ struct AXSnapshot: @unchecked Sendable {
         let ms = Double(DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1e6
         return AXSnapshot(app: app, window: window, windowTitles: titles, nodes: nodes, truncated: truncated, elapsedMs: ms,
                           focused: focused)
+    }
+
+    /// For callers with no press moment (axdump): focus as of now.
+    static func take(app: NSRunningApplication?) -> AXSnapshot {
+        take(app: app, focusedAtPress: app.flatMap { AXElement.app($0.processIdentifier).element(kAXFocusedUIElementAttribute) })
     }
 
     /// Depth-first, so `nodes` is in tree (roughly reading/tab) order.

@@ -90,6 +90,7 @@ Two safety checks. Run them once, in any app with text fields. Use something dis
 | # | Do | Expect |
 |---|---|---|
 | S1 | Click into document A. Hold Option+Space, say "type focus test", and **while still holding**, click into document B. Then release. | The readout says `cancelled: focus moved …`. Nothing is typed in either document. |
+| S1b | Say a long sentence into document A and release. **Right away**, before the readout shows the result, press Option+Space again. | The readout says `Busy: … Not listening`, and nothing from the second press is recorded or typed. The first sentence lands in A only. |
 | S2 | Find a screen with two buttons of the same name (for example two "Remove" or "Delete" buttons in a list), and say "click remove". | The readout says `ambiguous: 2 matches …`. Nothing is pressed. |
 
 Then fill in the numbers:

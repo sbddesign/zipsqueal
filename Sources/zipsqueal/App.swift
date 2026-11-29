@@ -18,10 +18,13 @@ final class AppController: NSObject, NSApplicationDelegate {
     private let log = ActionLogFile()
     private let work = DispatchQueue(label: "zipsqueal.work")
 
-    // Per-utterance state. `recording` lives on the main thread;
+    // Per-utterance state. `recording` and `busy` live on the main thread;
     // `snapshot` lives on `work`, a serial queue, so the snapshot taken at
     // press time is always finished before the release block reads it.
     private var recording = false
+    /// True from key release until the action has run. Presses in that
+    /// window are refused, so focus captured at press is never stale.
+    private var busy = false
     private var snapshot: AXSnapshot?
     private var flaggedPIDs: Set<pid_t> = []
 
@@ -113,6 +116,16 @@ final class AppController: NSObject, NSApplicationDelegate {
             panel.show("zipsqueal: model not loaded")
             return
         }
+        guard !busy else {
+            panel.show("Busy: still working on the last command. Not listening; press again when this goes away.")
+            log.note("press refused: busy")
+            return
+        }
+        // Capture the intended recipient now, before the mic starts: this is
+        // where dictation is allowed to go. Synchronous AX reads, bounded by
+        // the 1 s messaging timeout.
+        let front = Actions.focusedApp()
+        let focusedAtPress = front.flatMap { AXElement.app($0.processIdentifier).element(kAXFocusedUIElementAttribute) }
         recording = true
         statusItem.button?.title = "zsq ●"
         do { try recorder.start() } catch {
@@ -123,17 +136,17 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
         panel.show("Listening…")
 
-        // Read the front window's AX tree while you talk, so the work is
-        // done by the time you let go.
-        // Resolved on `work`, after any previous utterance's action ran
-        // there, so a quick "switch to X" then "click Y" sees X.
-        work.async { self.snapshot = AXSnapshot.take(app: Actions.focusedApp()) }
+        // Walk the front window's AX tree while you talk, so the work is
+        // done by the time you let go. `work` is idle here (presses are
+        // refused while busy), so this starts at once.
+        work.async { self.snapshot = AXSnapshot.take(app: front, focusedAtPress: focusedAtPress) }
     }
 
     private func released() {
         guard recording, let transcriber else { return }
         recording = false
-        statusItem.button?.title = "zsq"
+        busy = true
+        statusItem.button?.title = "zsq …"
         let releasedAt = DispatchTime.now()
         let samples = recorder.stop()
         let firstAudio = recorder.firstBufferMs
@@ -163,6 +176,8 @@ final class AppController: NSObject, NSApplicationDelegate {
             Actions.run(cmd, snapshot: snap, record: &r)
             r.timings.releaseToActionMs = round1(ms(since: releasedAt))
             DispatchQueue.main.async {
+                self.busy = false
+                self.statusItem.button?.title = "zsq"
                 self.log.write(r)
                 self.panel.show(Self.readout(r))
             }

@@ -5,7 +5,8 @@ import Foundation
 public enum FocusDecision: Equatable, Sendable {
     /// Same app, same focused element.
     case ok
-    /// Same app; the app exposes no focused element, so only the app was checked.
+    /// Same app, but it exposes no focused element, so the destination
+    /// can't be verified. Callers must not type.
     case appLevelOnly
     case noAppAtPress
     case appChanged
