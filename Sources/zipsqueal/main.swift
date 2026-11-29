@@ -12,6 +12,7 @@ usage:
       --dictation-hotkey  dictation key (also `defaults write zipsqueal dictationHotkey <spec>`)
       --no-prompt    don't bias whisper toward running app names
   zipsqueal axdump [--app <name|bundle-id>]... [--no-flag] [--no-activate] [--max-labels N]
+                   [--poll-ms 250] [--poll-timeout-ms 3000]
       Markdown dump of each test app's front-window AX tree, before and after
       the Chromium/Electron accessibility flag.
   zipsqueal transcribe <audio-file> [--no-prompt]
@@ -55,6 +56,8 @@ case "axdump":
     o.setFlag = !takeFlag("--no-flag")
     o.activate = !takeFlag("--no-activate")
     if let n = takeValue("--max-labels") { o.maxLabels = Int(n) ?? o.maxLabels }
+    if let n = takeValue("--poll-ms") { o.poll.intervalMs = max(1, Int(n) ?? o.poll.intervalMs) }
+    if let n = takeValue("--poll-timeout-ms") { o.poll.timeoutMs = max(0, Int(n) ?? o.poll.timeoutMs) }
     guard args.isEmpty else { fail("unknown arguments: \(args)\n\n\(usage)") }
     exit(AXDump.run(o))
 

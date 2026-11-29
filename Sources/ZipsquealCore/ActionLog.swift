@@ -29,6 +29,9 @@ public struct ActionRecord: Codable, Equatable, Sendable {
         /// AX snapshot of the front window, taken while the key is held.
         public var snapshotMs: Double?
         public var snapshotElements: Int?
+        /// Time spent re-setting the Electron flag and waiting for the tree
+        /// to fill, when the first walk found a bare window shell.
+        public var refillMs: Double?
         /// Key release to transcript ready.
         public var releaseToTranscriptMs: Double?
         /// Key release to action finished: the number the spike reports.
