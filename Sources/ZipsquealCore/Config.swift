@@ -27,11 +27,15 @@ public struct Config: Sendable {
     public static let maxHistoryLimit = 5000
 
     public enum Verb: String, CaseIterable, Sendable {
-        case `switch`, window, click, pick, type
+        case `switch`, window, click, pick, type, select
     }
 
     public enum Phrase: String, CaseIterable, Sendable {
         case nextField, previousField, escape, unfocus, showNumbers, hideNumbers, about, showHistory, copyLast
+        /// Move focus like Tab / Shift-Tab or the arrow keys (#26).
+        case nextItem, previousItem
+        /// AXPress the focused element (#26).
+        case activate
 
         public var command: Command {
             switch self {
@@ -44,6 +48,9 @@ public struct Config: Sendable {
             case .about: .about
             case .showHistory: .showHistory
             case .copyLast: .copyLast
+            case .nextItem: .moveFocus(forward: true, count: 1)
+            case .previousItem: .moveFocus(forward: false, count: 1)
+            case .activate: .activate
             }
         }
     }
@@ -78,6 +85,16 @@ public struct Config: Sendable {
     /// Phrase lists earlier releases wrote out in full in the default config
     /// file. A file that still has one of these unchanged gets the current
     /// default instead, so new built-in phrases reach existing users.
+    /// Every built-in verb entry that existed before #26. Later ones give
+    /// way to the user's own bindings; don't add new verbs here.
+    public static let builtInVerbsBefore26: [Verb: Set<[String]>] = [
+        .switch: [["switch", "to"], ["go", "to"], ["open"], ["focus"]],
+        .window: [["window"]],
+        .click: [["click", "on"], ["click"], ["press"]],
+        .pick: [["pick"], ["number"]],
+        .type: [["type"]],
+    ]
+
     /// Every built-in phrase entry that existed before #21. Entries added
     /// since (here, or by any later release: new `Phrase` cases included)
     /// are not in this table, so they give way to the user's own bindings
@@ -111,6 +128,7 @@ public struct Config: Sendable {
             .click: [["click", "on"], ["click"], ["press"]],
             .pick: [["pick"], ["number"]],
             .type: [["type"]],
+            .select: [["select"]],
         ],
         phrases: [
             .nextField: [["next", "field"]],
@@ -130,6 +148,9 @@ public struct Config: Sendable {
             // must keep reaching an app aliased "history".
             .showHistory: [["show", "history"], ["history"]],
             .copyLast: [["copy", "last"], ["copy", "that"], ["copy", "the", "last", "one"]],
+            .nextItem: [["next"], ["next", "item"], ["tab"]],
+            .previousItem: [["previous"], ["previous", "item"], ["shift", "tab"]],
+            .activate: [["activate"], ["press", "that"], ["press", "it"]],
         ],
         bareAppNames: true,
         apps: [],
@@ -426,6 +447,7 @@ private struct Validator {
             }
         }
 
+        yieldDefaultVerbs(&c)
         yieldDefaultPhrases(&c)
         checkCollisions(c)
         return c
@@ -510,6 +532,24 @@ private struct Validator {
     /// starting with a verb they added. Entries that were already
     /// built in keep the usual collision checks (a verb "show" is still
     /// rejected for swallowing "show numbers").
+    /// Same rule for built-in verbs added later (#26 added "select"): in
+    /// verb lists the file didn't set, a new built-in entry gives way to a
+    /// word the user bound elsewhere (another verb list, a macro, a phrase
+    /// list or, with bare app names on, an app name or alias).
+    mutating func yieldDefaultVerbs(_ c: inout Config) {
+        var claimed = Set<[String]>()
+        for v in Config.Verb.allCases where userVerbs.contains(v) { claimed.formUnion(c.verbs[v] ?? []) }
+        for m in c.commands { claimed.formUnion(m.say) }
+        for ph in userPhrases { claimed.formUnion(c.phrases[ph] ?? []) }
+        if c.bareAppNames {
+            for a in c.apps { claimed.formUnion(a.aliases); claimed.insert(Normalize.words(a.name)) }
+        }
+        for v in Config.Verb.allCases where !userVerbs.contains(v) {
+            let older = Config.builtInVerbsBefore26[v] ?? []
+            c.verbs[v] = (c.verbs[v] ?? []).filter { older.contains($0) || !claimed.contains($0) }
+        }
+    }
+
     mutating func yieldDefaultPhrases(_ c: inout Config) {
         var claimed = Set<[String]>()
         for m in c.commands { claimed.formUnion(m.say) }

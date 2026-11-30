@@ -22,6 +22,9 @@ Commands (Option+Space):
 | `next field` / `previous field` | moves focus to the next / previous text input |
 | `escape` (or `cancel`) | sends the Esc key to the front app |
 | `unfocus` (or `defocus`) | takes focus out of the current text field. It tries, in order, clearing the field's focus, focusing the window, focusing the page (web and Electron apps), and Shift-Tab (web fields only), and checks after each one. The log's `method` shows what worked in each app. If nothing does, it says `unsupported`. You never need it just to switch apps: say the app name |
+| `select <label>` | puts focus on that element (and selects it in lists and tables) without pressing it |
+| `next` / `previous` (or `tab` / `shift tab`), optionally with a count: `next 3` | moves focus like the keyboard would: the arrow keys inside lists, menus and tab bars, Tab / Shift-Tab elsewhere. It stops early if focus stops moving or you switch apps, and says "moved 2 of 3". In multi-line text and terminals it refuses (Tab would type a tab): say `unfocus` or `next field` first |
+| `activate` (or `press that`) | presses whatever has focus. `select …` then `activate` is a two-step `click` |
 | `show numbers` (or `numbers`) | draws a numbered badge on every button, link and text field in the front window |
 | `pick <N>` ("pick 12", "pick twelve") | presses that numbered element, or focuses it if it's a text field, then hides the numbers |
 | `show history` (or `history`) | opens **History…**: your recent transcripts, newest first, each with Copy, plus Copy all and Clear. Also in the menu |

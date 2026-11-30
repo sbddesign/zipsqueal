@@ -68,11 +68,19 @@ public struct ActionRecord: Codable, Equatable, Sendable {
         r.target = nil
         r.matched = nil
         r.runnerUp = nil
-        if r.result.hasPrefix("no-match") || r.result.hasPrefix("ambiguous"),
-           let cut = r.result.range(of: " (") {
-            r.result = String(r.result[..<cut.lowerBound])
-        }
+        r.result = Self.statusOnly(r.result)
         return r
+    }
+
+    /// The result up to the first quoted or parenthesized part. Spoken
+    /// words and on-screen labels only ever appear inside quotes ("try
+    /// \"click <words>\"", Button “Reply”) or parentheses ("ok (now …)"),
+    /// so with History off those are cut (#26 review); plain status text
+    /// like "ambiguous: 2 matches" or "failed: cannotComplete" stays.
+    static func statusOnly(_ result: String) -> String {
+        let end = result.firstIndex { $0 == "(" || $0 == "\"" || $0 == "“" || $0 == "”" } ?? result.endIndex
+        let s = result[..<end].trimmingCharacters(in: .whitespaces)
+        return s.isEmpty ? "redacted" : s
     }
 
     public func jsonLine() -> String {
@@ -105,6 +113,9 @@ extension Command {
         case .copyLast: "copy-last"
         case .pick: "pick"
         case .macro: "macro"
+        case .select: "select"
+        case .moveFocus: "move-focus"
+        case .activate: "activate"
         case .empty: "empty"
         }
     }
@@ -114,6 +125,9 @@ extension Command {
         case let .switchTo(s), let .window(s), let .click(s), let .type(s), let .dictation(s), let .noMatch(s): s
         case let .pick(n): String(n)
         case let .macro(i): "#\(i)"
+        case let .select(s): s
+        case let .moveFocus(f, n): "\(f ? "next" : "previous") \(n)"
+        case .activate: nil
         case .nextField, .previousField, .escape, .unfocus, .showNumbers, .hideNumbers, .about, .showHistory, .copyLast, .empty: nil
         }
     }

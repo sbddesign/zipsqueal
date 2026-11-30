@@ -103,6 +103,9 @@
         },
         "note": {
           "$ref": "#/$defs/note"
+        },
+        "select": {
+          "$ref": "#/$defs/phrases"
         }
       }
     },
@@ -140,6 +143,15 @@
         },
         "note": {
           "$ref": "#/$defs/note"
+        },
+        "nextItem": {
+          "$ref": "#/$defs/phrases"
+        },
+        "previousItem": {
+          "$ref": "#/$defs/phrases"
+        },
+        "activate": {
+          "$ref": "#/$defs/phrases"
         }
       }
     },

@@ -129,6 +129,11 @@ struct AXSnapshot: @unchecked Sendable {
     var refillMs: Double? = nil
     /// The element with keyboard focus at key press: where dictation is meant to go.
     let focused: AXElement?
+    /// The focused window read in the hotkey press handler, separate from
+    /// `window` (which may fall back to the main/first window to have
+    /// something to walk, and may be re-read during the Electron refill).
+    /// Commands that send keys check against this one; nil = unknown.
+    var windowAtPress: AXElement? = nil
 
     var pressables: [AXNode] { nodes.filter { $0.pressable && $0.label != nil } }
 
