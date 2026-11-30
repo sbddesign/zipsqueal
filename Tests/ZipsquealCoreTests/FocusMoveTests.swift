@@ -105,3 +105,142 @@ final class FocusMovePlanTests: XCTestCase {
         XCTAssertEqual(FocusMoveReport(requested: 1, moved: 1).summary, "moved")
     }
 }
+
+/// A scripted app: elements are strings, each key press runs the next
+/// scripted transition.
+final class FakeFocusApp: FocusEnvironment {
+    typealias E = String
+    var pid: Int32 = 10
+    var window: String? = "W"
+    var focus: FocusRead<String> = .element("button1")
+    var selected: [String: String] = [:]
+    var roles: [String: String] = [:]          // element -> role
+    var lists: [String: String] = [:]          // element -> its list (or itself)
+    var onKey: [() -> Void] = []
+    var sent: [(UInt16, Bool)] = []
+
+    func frontPID() -> Int32? { pid }
+    func focusedWindow() -> String? { window }
+    func focused() -> FocusRead<String> { focus }
+    func plan(for e: String) -> (plan: FocusMovePlan, list: String?) {
+        let role = roles[e] ?? "AXButton"
+        let list = lists[e]
+        let ancestors = list.map { [FocusMovePlan.Node(role: roles[$0] ?? "AXList")] } ?? []
+        let self_ = list == e ? [] : ancestors
+        return (FocusMovePlan.plan(focused: .init(role: role), ancestors: self_, horizontalLayout: false), list)
+    }
+    func selection(in list: String) -> String? { selected[list] }
+    func send(key: UInt16, shift: Bool) {
+        sent.append((key, shift))
+        if !onKey.isEmpty { onKey.removeFirst()() }
+    }
+    func settle() {}
+}
+
+final class FocusStepperTests: XCTestCase {
+    func testTabIntoATextAreaStopsBeforeTypingIntoIt() {
+        // Review of a0bc3c7: button -> text area on step 1; step 2 must not send Tab.
+        let app = FakeFocusApp()
+        app.roles = ["textarea": "AXTextArea"]
+        app.onKey = [{ app.focus = .element("textarea") }, { XCTFail("a second Tab was sent into the text area") }]
+        let out = FocusStepper.run(app, pid: 10, forward: true, count: 3)
+        XCTAssertEqual(app.sent.count, 1)
+        XCTAssertEqual(out.report.moved, 1)
+        XCTAssertEqual(out.report.stopReason, "focus is in a text area")
+        XCTAssertEqual(out.landedOn, "textarea")
+    }
+
+    func testWindowChangeOnTheFinalStepIsNotCredited() {
+        let app = FakeFocusApp()
+        app.onKey = [{ app.focus = .element("button2") }, { app.focus = .element("other"); app.window = "W2" }]
+        let out = FocusStepper.run(app, pid: 10, forward: true, count: 2)
+        XCTAssertEqual(out.report.moved, 1, "the step that changed windows doesn't count")
+        XCTAssertEqual(out.report.stopReason, "another window is in front")
+        XCTAssertEqual(out.landedOn, "button2")
+    }
+
+    func testAppChangeAfterAKeyIsNotCredited() {
+        let app = FakeFocusApp()
+        app.onKey = [{ app.pid = 11; app.focus = .element("elsewhere") }]
+        let out = FocusStepper.run(app, pid: 10, forward: true, count: 1)
+        XCTAssertEqual(out.report.moved, 0)
+        XCTAssertEqual(out.report.stopReason, "another app is in front")
+    }
+
+    func testSelectionMovesWhileFocusStaysOnTheList() {
+        // A focused table: AX focus never leaves it, the selected row moves.
+        let app = FakeFocusApp()
+        app.focus = .element("table")
+        app.roles = ["table": "AXTable"]
+        app.lists = ["table": "table"]
+        app.selected = ["table": "row1"]
+        app.onKey = [{ app.selected["table"] = "row2" }, { app.selected["table"] = "row3" }]
+        let out = FocusStepper.run(app, pid: 10, forward: true, count: 2)
+        XCTAssertEqual(out.report.moved, 2)
+        XCTAssertNil(out.report.stopReason)
+        XCTAssertEqual(out.landedOn, "row3")
+        XCTAssertEqual(out.firstPlan, .vertical, "a focused table uses the arrows, not Tab")
+        XCTAssertTrue(app.sent.allSatisfy { $0.0 == 125 }, "Down arrow")
+    }
+
+    func testNothingMovesStopsEarly() {
+        let app = FakeFocusApp()
+        let out = FocusStepper.run(app, pid: 10, forward: true, count: 5)
+        XCTAssertEqual(out.report.summary, "moved 0 of 5 (focus didn't move)")
+        XCTAssertEqual(app.sent.count, 1)
+    }
+
+    func testPreviousSendsShiftTab() {
+        let app = FakeFocusApp()
+        app.onKey = [{ app.focus = .element("button0") }]
+        _ = FocusStepper.run(app, pid: 10, forward: false, count: 1)
+        XCTAssertEqual(app.sent.first?.0, 48)
+        XCTAssertEqual(app.sent.first?.1, true)
+    }
+
+    func testStartsInATextAreaRefusesWithoutSendingAnything() {
+        let app = FakeFocusApp()
+        app.focus = .element("terminal")
+        app.roles = ["terminal": "AXTextArea"]
+        let out = FocusStepper.run(app, pid: 10, forward: true, count: 1)
+        XCTAssertTrue(app.sent.isEmpty)
+        XCTAssertEqual(out.firstPlan, .refuseText)
+    }
+}
+
+final class FocusNavConfigTests: XCTestCase {
+    func testUserClickVerbSelectKeepsWorking() throws {
+        // Review of a0bc3c7: the previous release accepted this file.
+        let c = try ConfigLoader.load(#"{"version":1,"verbs":{"click":["select"]}}"#).get()
+        XCTAssertEqual(CommandGrammar(config: c).parse("select notifications"), .click(label: "notifications"))
+        // Without that binding, select is the new verb.
+        XCTAssertEqual(CommandGrammar().parse("select notifications"), .select(label: "notifications"))
+        // A macro or alias "select" also keeps the file loading.
+        XCTAssertNoThrow(try ConfigLoader.load(#"{"version":1,"commands":[{"say":["select"],"keys":"cmd+a"}]}"#).get())
+    }
+
+    func testFocusedListIsTheList() {
+        XCTAssertEqual(FocusMovePlan.plan(focused: .init(role: "AXTable"), ancestors: [], horizontalLayout: nil), .vertical)
+        XCTAssertEqual(FocusMovePlan.plan(focused: .init(role: "AXTabGroup"), ancestors: [], horizontalLayout: nil), .horizontal)
+    }
+}
+
+final class FocusNavRedactionTests: XCTestCase {
+    func testHistoryOffLogsNoSpokenWordsOrUILabels() {
+        // Spoken target in an unsupported select, UI label in a move result.
+        var a = ActionRecord(time: Date(), transcript: "select zebracorn", command: "select",
+                             result: "unsupported: Brave didn't take focus or selection for Link “Quokkaville”; try \"click zebracorn\" or \"show numbers\"")
+        a.target = "zebracorn"
+        a.matched = "Quokkaville"
+        var b = ActionRecord(time: Date(), transcript: "next 2", command: "move-focus",
+                             result: "ok (moved 2 of 2: now Button “Quokkaville”)")
+        b.matched = "Button “Quokkaville”"
+        for r in [a, b] {
+            let line = r.redactedForLog().jsonLine()
+            XCTAssertFalse(line.contains("zebracorn"), line)
+            XCTAssertFalse(line.contains("Quokkaville"), line)
+        }
+        XCTAssertTrue(a.redactedForLog().result.hasPrefix("unsupported"))
+        XCTAssertTrue(b.redactedForLog().jsonLine().contains(#""result":"ok""#))
+    }
+}

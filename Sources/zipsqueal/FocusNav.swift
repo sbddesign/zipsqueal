@@ -66,55 +66,54 @@ extension Actions {
         }
     }
 
+    /// The running app, for `FocusStepper`. Keys go to `pid` only.
+    struct AXFocusEnv: FocusEnvironment {
+        let pid: pid_t
+        let app: AXElement
+
+        func frontPID() -> Int32? { Actions.focusedApp()?.processIdentifier }
+        func focusedWindow() -> AXElement? { app.element(kAXFocusedWindowAttribute) }
+        func focused() -> FocusRead<AXElement> { app.focusRead() }
+        func plan(for e: AXElement) -> (plan: FocusMovePlan, list: AXElement?) {
+            let (p, list) = Actions.planFor(e)
+            return (p, list)
+        }
+        func selection(in list: AXElement) -> AXElement? {
+            // Tables and outlines report selected rows; other lists may
+            // report selected children.
+            list.elements(kAXSelectedRowsAttribute).first ?? list.elements(kAXSelectedChildrenAttribute).first
+        }
+        func send(key: UInt16, shift: Bool) {
+            var r = ActionRecord(time: Date(), transcript: "", command: "", result: "")
+            Actions.postKeyTo(pid, key, shift: shift, &r)
+        }
+        func settle() { Thread.sleep(forTimeInterval: 0.09) }
+    }
+
     static func moveFocus(forward: Bool, count: Int, _ s: AXSnapshot, _ r: inout ActionRecord) {
         guard let app = s.app else {
             r.result = "cancelled: no front app at key press"
             return
         }
-        let pid = app.processIdentifier
-        let axApp = AXElement.app(pid)
-        guard case let .element(start) = axApp.focusRead() else {
-            r.result = "no-match: nothing has focus in \(app.localizedName ?? "the app"); say \"select <label>\" first"
+        guard focusedApp()?.processIdentifier == app.processIdentifier else {
+            r.result = "cancelled: front app changed since key press; no keys sent"
             return
         }
-        let window = axApp.element(kAXFocusedWindowAttribute)
-        let (plan, _) = planFor(start)
-        r.method = "\(plan)"
-        guard let keys = plan.keys else {
+        let env = AXFocusEnv(pid: app.processIdentifier, app: AXElement.app(app.processIdentifier))
+        let out = FocusStepper.run(env, pid: app.processIdentifier, forward: forward, count: count)
+        r.method = out.firstPlan.map { "\($0)" }
+        r.matched = out.landedOn.map(describe)
+        switch (out.firstPlan, out.report.moved) {
+        case (.refuseText?, 0):
             r.result = "refused: focus is in a text area; say \"unfocus\" first, or \"next field\""
-            return
-        }
-        var report = FocusMoveReport(requested: count, moved: 0)
-        var current = start
-        for _ in 0..<count {
-            // Same app, same window, focus where we left it: else stop.
-            guard focusedApp()?.processIdentifier == pid else { report.stopReason = "another app is in front"; break }
-            if let window, !(axApp.element(kAXFocusedWindowAttribute).map { $0 == window } ?? false) {
-                report.stopReason = "another window is in front"; break
-            }
-            guard axApp.focusRead() == .element(current) else { report.stopReason = "focus changed elsewhere"; break }
-            var kr = ActionRecord(time: Date(), transcript: "", command: "", result: "")
-            let backShift = !forward && keys.backwardShift
-            postKeyTo(pid, forward ? keys.forward : keys.backward, shift: backShift, &kr)
-            Thread.sleep(forTimeInterval: 0.09)
-            switch axApp.focusRead() {
-            case let .element(e) where !(e == current):
-                current = e
-                report.moved += 1
-            case .element:
-                report.stopReason = "focus didn't move"
-            case .none:
-                report.stopReason = "focus left the app's elements"
-            case let .failed(why):
-                report.stopReason = "focus unreadable (\(why))"
-            }
-            if report.stopReason != nil { break }
-        }
-        r.matched = describe(current)
-        if report.moved == 0 {
-            r.result = "unsupported: \(report.summary); \(app.localizedName ?? "the app") ignored \(plan == .tab ? "Tab" : "the arrow keys") here"
-        } else {
-            r.result = "ok (\(report.summary): now \(describe(current)))"
+        case (nil, _) where out.report.stopReason == "nothing has focus":
+            r.result = "no-match: nothing has focus in \(app.localizedName ?? "the app"); say \"select <label>\" first"
+        case (nil, _):
+            r.result = "cancelled: \(out.report.stopReason ?? "focus changed"); no keys sent"
+        case (let plan?, 0):
+            r.result = "unsupported: \(out.report.summary); \(app.localizedName ?? "the app") ignored \(plan == .tab ? "Tab" : "the arrow keys") here"
+        default:
+            r.result = "ok (\(out.report.summary): now \(out.landedOn.map(describe) ?? "?"))"
         }
     }
 
@@ -153,7 +152,8 @@ extension Actions {
             cur = c.element(kAXParentAttribute)
         }
         // Orientation from the list's first two children, if there is a list.
-        let container = chain.first { FocusMovePlan.listRoles.contains($0.0.role) }?.1
+        let container = FocusMovePlan.listRoles.contains(focused.role)
+            ? focused : chain.first { FocusMovePlan.listRoles.contains($0.0.role) }?.1
         var horizontal: Bool?
         if let container {
             let kids = container.children.prefix(2).compactMap { (k: AXElement) in k.frame }
