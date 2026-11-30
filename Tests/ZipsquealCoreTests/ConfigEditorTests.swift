@@ -40,6 +40,26 @@ final class ConfigEditorTests: XCTestCase {
     let ctrl = try! HotkeySpec.parse("ctrl+option+d")
     let f5 = try! HotkeySpec.parse("cmd+shift+f5")
 
+    // #31: "session" mode loads, rejects maxSeconds, and round-trips through Settings' editor.
+    func testSessionMode() throws {
+        let c = try ConfigLoader.load(#"{"version":1,"hotkeys":{"command":{"keys":"option+space","mode":"session"}}}"#).get()
+        XCTAssertEqual(c.commandMode, .session)
+        XCTAssertEqual(c.commandMode, .session(maxSeconds: 600), "10 min cap by default")
+        let capped = try ConfigLoader.load(#"{"version":1,"hotkeys":{"command":{"keys":"option+space","mode":"session","maxSeconds":1800}}}"#).get()
+        XCTAssertEqual(capped.commandMode, .session(maxSeconds: 1800))
+        for bad in [#"{"version":1,"hotkeys":{"command":{"keys":"option+space","mode":"session","maxSeconds":30}}}"#,
+                    #"{"version":1,"hotkeys":{"command":{"keys":"option+space","mode":"session","maxSeconds":7200}}}"#,
+                    #"{"version":1,"hotkeys":{"command":{"keys":"option+space","mode":"session","maxSeconds":true}}}"#,
+                    #"{"version":1,"hotkeys":{"command":{"keys":"option+space","mode":"forever"}}}"#] {
+            if case .success = ConfigLoader.load(bad) { XCTFail(bad) }
+        }
+        let out = try ConfigEditor.settingHotkeys(in: #"{"version":1}"#,
+                                                  command: ConfigEditor.HotkeyChoice(keys: c.commandHotkey, mode: HotkeyMode.session(maxSeconds: 900)),
+                                                  dictation: ConfigEditor.HotkeyChoice(keys: c.dictationHotkey, mode: HotkeyMode.hold)).get()
+        let back: HotkeyMode = try ConfigLoader.load(out).get().commandMode
+        XCTAssertEqual(back, HotkeyMode.session(maxSeconds: 900))
+    }
+
     func testKeepsEverythingElse() throws {
         let text = """
         {

@@ -100,7 +100,11 @@ public struct CommandGrammar: Sendable {
             switch v.verb {
             case .type:
                 // Keep the original text after the verb.
-                let text = Self.dropLeadingWords(v.words.count, from: cleaned)
+                var text = Self.dropLeadingWords(v.words.count, from: cleaned)
+                // "type the word next": the optional escape for typing a lone
+                // command word (#31). Only when a word follows.
+                let rest = Normalize.words(text)
+                if rest.count > 2, rest.starts(with: ["the", "word"]) { text = Self.dropLeadingWords(2, from: text) }
                 return text.isEmpty ? .empty : .type(text: text)
             case .pick:
                 // Validate the raw text, not the normalized words: normalizing

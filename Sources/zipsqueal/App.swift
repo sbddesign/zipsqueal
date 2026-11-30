@@ -403,6 +403,10 @@ final class AppController: NSObject, NSApplicationDelegate {
             finishRecording(mode(of: k), timedOut: timedOut)
         case let .discard(k):
             discardRecording(mode(of: k))
+        case let .startSession(k):
+            if !startSession(mode(of: k)) { ptt.failed() }
+        case let .endSession(_, timedOut):
+            endSession(reason: timedOut ? "time limit" : "key")
         }
         syncEscape()
         syncToggleTimer()
@@ -410,7 +414,7 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     /// While a toggle recording runs, check its length cap.
     private func syncToggleTimer() {
-        if ptt.wantsEscape {
+        if ptt.wantsTick {
             guard toggleTimer == nil else { return }
             toggleTimer = commonModesTimer(interval: 0.25) { [weak self] in
                 guard let self else { return }
@@ -824,6 +828,307 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
     }
 
+    // MARK: Hands-free sessions (#31)
+
+    /// A sample of where keyboard focus was when a stretch of audio arrived:
+    /// `sample` is how many session samples had arrived by then.
+    final class FocusSample: Equatable {
+        let app: NSRunningApplication?
+        let focus: FocusRead<AXElement>?
+        let window: AXElement?
+        init(app: NSRunningApplication?, focus: FocusRead<AXElement>?, window: AXElement?) {
+            self.app = app
+            self.focus = focus
+            self.window = window
+        }
+        static func == (a: FocusSample, b: FocusSample) -> Bool { a === b }
+    }
+
+    /// The open session. `sessionQueue` owns the audio, the engine and the
+    /// decisions; `work` runs actions in order, like push-to-talk.
+    private final class SessionState: @unchecked Sendable {
+        var engine: HandsFreeEngine
+        var policy = HandsFreeSession()
+        /// Session audio; `base` is the sample index of `audio[0]`.
+        var audio: [Float] = []
+        var base = 0
+        var pending: [Float] = []
+        /// Samples handed over so far (main thread).
+        var receivedOnMain = 0
+        /// The held command and its transcript, while `engine.held` is set.
+        var heldCmd: (cmd: Command, text: String, start: Int, end: Int)?
+        /// Where the current phrase's speech began (from `focusLog`); nil
+        /// with `targetProblem` when that can't be known.
+        var target: FocusSample?
+        var targetProblem = ""
+        let mode: Mode
+        private let lock = NSLock()
+        private var _ended = false
+        private var focusLog: [FocusTimeline<FocusSample>.Observation] = []
+        /// Set at once on any end (key, Esc, cap, Settings), from any thread:
+        /// nothing queued behind it may act (#41 review).
+        var ended: Bool { lock.withLock { _ended } }
+        func end() { lock.withLock { _ended = true } }
+        init(mode: Mode, engine: HandsFreeEngine) { self.mode = mode; self.engine = engine }
+
+        func recordFocus(_ s: FocusTimeline<FocusSample>.Observation) {
+            lock.withLock {
+                focusLog.append(s)
+                if focusLog.count > 700 { focusLog.removeFirst(focusLog.count - 700) } // ~70 s at 10/s
+            }
+        }
+        /// The focus read for the chunk that delivered `sample`, if it was
+        /// read promptly enough to vouch for that audio.
+        func focus(at sample: Int) -> FocusTimeline<FocusSample>.Target {
+            lock.withLock { FocusTimeline.target(at: sample, in: focusLog) }
+        }
+    }
+    private var session: SessionState?
+    private var sessionTimer: Timer?
+    private let sessionQueue = DispatchQueue(label: "zipsqueal.session")
+    /// Reads focus beside the pump, so a slow app's AX timeout never blocks
+    /// the main thread or the audio.
+    private let focusQueue = DispatchQueue(label: "zipsqueal.session.focus")
+    static let sessionKeepSeconds = 65.0
+    static let sessionListening = "◉ Hands-free: listening"
+
+    private func startSession(_ mode: Mode) -> Bool {
+        guard !recording, session == nil else { return false }
+        guard transcriber != nil else {
+            panel.show("zipsqueal: model not loaded", state: .error)
+            return false
+        }
+        guard let detector = voiceDetector, config.voiceThreshold > 0 else {
+            // Without the detector, noise would be typed: refuse rather than guess.
+            panel.show("Hands-free needs the voice detector: run scripts/fetch-model.sh silero (and keep voiceThreshold above 0).", state: .error)
+            log.note("hands-free refused: voice detector unavailable")
+            return false
+        }
+        guard !busy else {
+            panel.show("Busy: still working on the last command. Press again when this goes away.", state: .refused)
+            return false
+        }
+        refreshTrust()
+        do { try recorder.start() } catch {
+            panel.show("Mic: \(error)", state: .error)
+            return false
+        }
+        var seg = PhraseSegmenter.Settings()
+        seg.threshold = Float(config.voiceThreshold)
+        let st = SessionState(mode: mode, engine: HandsFreeEngine(segmenter: seg))
+        // On the session queue, after anything an earlier session left there:
+        // the detector's stream state is only touched from this queue.
+        sessionQueue.async { detector.resetStream() }
+        session = st
+        recording = true
+        self.mode = mode
+        setBarMark("◉")
+        let key = mode == .command ? hotkeySpec : dictationSpec
+        let cap: Double = if case let .session(m) = (mode == .command ? config.commandMode : config.dictationMode) { m } else { HotkeyMode.defaultSessionSeconds }
+        panel.show("Hands-free: listening\nPause between commands · say \u{201C}stop listening\u{201D}, press \(key) or Esc to end · ends after 20 s of silence or \(Int(cap / 60)) min", state: .listening)
+        // The mic is on for the whole session: a listening line stays on
+        // screen whenever no result is showing (the menu bar Z can be behind the notch).
+        panel.setPinned(Self.sessionListening, showNow: false)
+        log.note("hands-free session started (\(key), cap \(Int(cap)) s)")
+        sessionTimer = commonModesTimer(interval: 0.1) { [weak self] in self?.pumpSession() }
+        return true
+    }
+
+    /// Ends the session: key, Esc, cap, silence, "stop listening", or
+    /// Settings. The mic stops here, on the main thread, whatever the
+    /// session queue is doing; anything still queued sees `ended` and does nothing.
+    private func endSession(reason: String) {
+        guard let st = session else { return }
+        st.end()
+        sessionTimer?.invalidate()
+        sessionTimer = nil
+        _ = recorder.stop()
+        session = nil
+        recording = false
+        ptt.sessionEnded()
+        syncEscape()
+        syncToggleTimer()
+        setBarMark(axTrusted ? "" : "⚠")
+        panel.setPinned(nil)
+        panel.show(reason == "silence" ? "Hands-free off: 20 s of silence"
+                   : reason == "time limit" ? "Hands-free off: session time limit" : "Hands-free off", state: .info)
+        log.note("hands-free session ended (\(reason))")
+        if bindings.pending != nil { DispatchQueue.main.async { self.applyPendingHotkeys() } }
+    }
+
+    /// Every 100 ms: hand new mic audio to the session queue, and read
+    /// focus beside it so each stretch of audio knows its target.
+    private func pumpSession() {
+        guard let st = session, !st.ended, let detector = voiceDetector else { return }
+        let fresh = recorder.drain()
+        guard !fresh.isEmpty else { return }
+        st.receivedOnMain += fresh.count
+        let mark = st.receivedOnMain
+        let captured = Double(monotonicMs())
+        focusQueue.async {
+            guard !st.ended else { return }
+            // When the read starts decides whether it can vouch for this audio.
+            let started = Double(monotonicMs())
+            let app = Actions.focusedApp()
+            let ax = app.map { AXElement.app($0.processIdentifier) }
+            let s = FocusSample(app: app, focus: ax.map { $0.focusRead(pressTime: true) },
+                                window: ax?.element(kAXFocusedWindowAttribute))
+            // After every AX call: a read that stalled may have seen a later field.
+            let finished = Double(monotonicMs())
+            st.recordFocus(.init(sample: mark, capturedMs: captured, readStartMs: started, readEndMs: finished, value: s))
+        }
+        let cfg = config
+        sessionQueue.async { [weak self] in
+            guard let self, !st.ended else { return }
+            st.pending += fresh
+            let frame = PhraseSegmenter.frameSamples
+            let whole = st.pending.count / frame * frame
+            guard whole > 0 else { return }
+            let chunk = Array(st.pending.prefix(whole))
+            st.pending.removeFirst(whole)
+            st.audio += chunk
+            for p in detector.stream(chunk) {
+                for e in st.engine.feed(p) {
+                    guard !st.ended else { return }
+                    self.handle(e, st, cfg)
+                }
+            }
+            let keep = Int(Self.sessionKeepSeconds * Recorder.sampleRate)
+            if st.audio.count > keep {
+                let drop = st.audio.count - keep
+                st.audio.removeFirst(drop)
+                st.base += drop
+            }
+        }
+    }
+
+    private func samples(_ st: SessionState, frames start: Int, _ end: Int) -> [Float] {
+        let f = PhraseSegmenter.frameSamples
+        let a = max(0, start * f - st.base), b = min(st.audio.count, end * f - st.base)
+        return a < b ? Array(st.audio[a..<b]) : []
+    }
+
+    /// On `sessionQueue`.
+    private func handle(_ e: HandsFreeEngine.Event, _ st: SessionState, _ cfg: Config) {
+        switch e {
+        case let .speechStart(frame):
+            // A merge continues the held phrase: keep its target.
+            if !st.engine.merging {
+                // Wait (briefly) for the focus read of the pump that delivered this audio.
+                let sample = frame * PhraseSegmenter.frameSamples
+                var t = st.focus(at: sample)
+                for _ in 0..<20 where t == .missing && !st.ended {
+                    Thread.sleep(forTimeInterval: 0.05)
+                    t = st.focus(at: sample)
+                }
+                switch t {
+                case let .found(s): st.target = s; st.targetProblem = ""
+                case .late: st.target = nil; st.targetProblem = "focus was read too late to be sure where it was when this was said"
+                case .missing: st.target = nil; st.targetProblem = "couldn't tell what had focus when this was said"
+                }
+            }
+        case .releaseHold:
+            guard let h = st.heldCmd else { return }
+            st.heldCmd = nil
+            act(st, st.policy.releaseHold(h.cmd), text: h.text, audio: samples(st, frames: h.start, h.end), cfg)
+        case .idle:
+            st.end()
+            DispatchQueue.main.async { self.endSessionIfCurrent(st, reason: "silence") }
+        case let .phrase(start, end, merged):
+            phraseEnded(st, start: start, end: end, merged: merged, cfg)
+        }
+    }
+
+    private func endSessionIfCurrent(_ st: SessionState, reason: String) {
+        if session === st { endSession(reason: reason) }
+    }
+
+    /// On `sessionQueue`: transcribe the phrase and decide.
+    private func phraseEnded(_ st: SessionState, start: Int, end: Int, merged: Bool, _ cfg: Config) {
+        if merged { st.heldCmd = nil }
+        let audio = samples(st, frames: start, end)
+        let durMs = Double(audio.count) / Recorder.sampleRate * 1000
+        let appNames = Actions.runningApps().compactMap(\.localizedName)
+        // Short phrases are likely commands: the vocabulary prompt helps
+        // them (the spike: "type next" lost "type" without it) and would
+        // bias long dictation.
+        let prompt = usePrompt && !merged && durMs <= 1800 ? vocabularyPrompt(appNames: appNames, extra: cfg.vocabulary) : nil
+        guard let transcriber, !st.ended else { return }
+        let text = transcriber.transcribe(audio, prompt: prompt)
+        guard !st.ended else { return }
+        let dictation = CommandParser.dictation(text)
+        let decision: HandsFreeSession.Decision
+        if merged {
+            decision = st.policy.mergedDictation(dictation)
+        } else {
+            let grammar = CommandGrammar(config: cfg, prompt: prompt)
+            let cmd = grammar.parse(text, appNames: appNames, frontApp: st.target?.app?.localizedName)
+            decision = st.policy.decide(text: text, command: cmd, dictation: dictation)
+        }
+        if case let .hold(cmd) = decision {
+            st.heldCmd = (cmd, text, start, end)
+            st.engine.hold(start: start)
+            return
+        }
+        act(st, decision, text: text, audio: audio, cfg)
+    }
+
+    /// On `sessionQueue`: carry out a decision on `work`, logged and shown
+    /// like a push-to-talk utterance. Checks `ended` right before acting.
+    private func act(_ st: SessionState, _ d: HandsFreeSession.Decision, text: String, audio: [Float], _ cfg: Config) {
+        let cmd: Command
+        switch d {
+        case let .run(c): cmd = c
+        case let .type(t): cmd = .dictation(text: t)
+        case .end:
+            st.end()
+            DispatchQueue.main.async { self.endSessionIfCurrent(st, reason: "voice") }
+            return
+        case .ignore, .hold: return
+        }
+        let target = st.target, problem = st.targetProblem
+        let rev = configRevision
+        work.sync {
+            guard !st.ended else { return }
+            var r = ActionRecord(time: Date(), transcript: text, command: cmd.logName, result: "")
+            r.target = cmd.target
+            r.timings.audioMs = round1(Double(audio.count) / Recorder.sampleRate * 1000)
+            r.audioPeakRMS = (AudioGate.peakRMS(audio, sampleRate: Recorder.sampleRate) * 10000).rounded() / 10000
+            if let target {
+                let focused: AXElement? = if case let .element(e)? = target.focus { e } else { nil }
+                var snap = AXSnapshot.take(app: target.app, focusedAtPress: focused)
+                snap.windowAtPress = target.window
+                snap.focusReadAtPress = target.focus
+                r.frontApp = snap.app?.localizedName
+                r.frontBundleID = snap.app?.bundleIdentifier
+                r.timings.snapshotMs = round1(snap.elapsedMs)
+                r.timings.snapshotElements = snap.nodes.count
+                let t0 = DispatchTime.now()
+                if cmd.needsAccessibility && !AXIsProcessTrusted() {
+                    r.result = "needs Accessibility (not granted); nothing done"
+                } else if st.ended {
+                    r.result = "cancelled: hands-free ended; nothing done"
+                } else {
+                    self.runOnWork(cmd, snap, cfg, rev, &r)
+                }
+                r.timings.releaseToActionMs = round1(ms(since: t0))
+            } else {
+                // No focus read for when this was spoken: don't guess a target.
+                r.result = "cancelled: \(problem.isEmpty ? "couldn't tell what had focus when this was said" : problem); nothing done"
+            }
+            let mode = st.mode
+            DispatchQueue.main.async {
+                self.log.write(self.history.limit == 0 ? r.redactedForLog() : r)
+                if let e = HistoryEntry.from(r, mode: cmd.logName == "dictation" ? "dictation" : mode.rawValue) { self.history.append(e) }
+                let out = Readout.render(r, voiceThreshold: cfg.voiceThreshold)
+                switch SessionResultDisplay.decide(ownSessionOpen: self.session === st, anotherSessionOpen: self.session != nil && self.session !== st) {
+                case .withListening: self.panel.show(out.text + "\n\(Self.sessionListening)", state: out.state) // the mic is still on
+                case .plain: self.panel.show(out.text, state: out.state)
+                case .suppress: break // logged above; a newer session's listening line stays
+                }
+            }
+        }
+    }
 }
 
 func ms(since t: DispatchTime) -> Double { Double(DispatchTime.now().uptimeNanoseconds - t.uptimeNanoseconds) / 1e6 }

@@ -44,15 +44,16 @@
             "mode": {
               "enum": [
                 "hold",
-                "toggle"
+                "toggle",
+                "session"
               ],
-              "description": "hold: record while held. toggle: press to start, press again to stop."
+              "description": "hold: record while held. toggle: press to start, press again to stop. session: hands-free; press to open a listening session where each phrase between pauses runs as a command or is typed."
             },
             "maxSeconds": {
               "type": "number",
               "minimum": 1,
-              "maximum": 300,
-              "description": "toggle only: stop by itself after this many seconds (default 60)."
+              "maximum": 3600,
+              "description": "toggle: stop by itself after this many seconds (1-300, default 60). session: end the session after this many seconds (60-3600, default 600)."
             }
           }
         }
