@@ -17,13 +17,18 @@ public struct Config: Sendable {
     public var apps: [AppAlias]
     public var commands: [Macro]
     public var vocabulary: [String]
+    /// How many recent transcripts History… keeps (0 = off, nothing stored).
+    public var historyLimit: Int = Config.defaultHistoryLimit
+
+    public static let defaultHistoryLimit = 200
+    public static let maxHistoryLimit = 5000
 
     public enum Verb: String, CaseIterable, Sendable {
         case `switch`, window, click, pick, type
     }
 
     public enum Phrase: String, CaseIterable, Sendable {
-        case nextField, previousField, escape, unfocus, showNumbers, hideNumbers, about
+        case nextField, previousField, escape, unfocus, showNumbers, hideNumbers, about, showHistory, copyLast
 
         public var command: Command {
             switch self {
@@ -34,6 +39,8 @@ public struct Config: Sendable {
             case .showNumbers: .showNumbers
             case .hideNumbers: .hideNumbers
             case .about: .about
+            case .showHistory: .showHistory
+            case .copyLast: .copyLast
             }
         }
     }
@@ -116,6 +123,10 @@ public struct Config: Sendable {
             .hideNumbers: [["hide", "numbers"], ["hide", "number"], ["hide", "the", "numbers"], ["hide", "hints"],
                            ["close", "numbers"], ["no", "numbers"]],
             .about: [["about", "zipsqueal"], ["about", "zip", "squeal"], ["about", "zipsquil"]],
+            // No "open history": "open" is a switch verb, and "open <alias>"
+            // must keep reaching an app aliased "history".
+            .showHistory: [["show", "history"], ["history"]],
+            .copyLast: [["copy", "last"], ["copy", "that"], ["copy", "the", "last", "one"]],
         ],
         bareAppNames: true,
         apps: [],
@@ -205,7 +216,8 @@ public enum ConfigLoader {
             { "say": ["close tab"], "keys": "cmd+w", "confirm": true, "note": "risky keys need confirm: say it twice within 5 s" },
             { "say": ["go back"], "action": { "click": "Back" } }
           ],
-          "vocabulary": []
+          "vocabulary": [],
+          "historyLimit": \(d.historyLimit)
         }
 
         """
@@ -255,7 +267,7 @@ private struct Validator {
             issue("", "the file must be one JSON object { … }")
             return c
         }
-        checkKeys(obj, ["version", "hotkeys", "verbs", "phrases", "bareAppNames", "apps", "commands", "vocabulary"], "")
+        checkKeys(obj, ["version", "hotkeys", "verbs", "phrases", "bareAppNames", "apps", "commands", "vocabulary", "historyLimit"], "")
 
         if let v = obj["version"] {
             let isBool = CFGetTypeID(v as CFTypeRef) == CFBooleanGetTypeID()
@@ -351,6 +363,15 @@ private struct Validator {
                     }
                 }
             } else { issue("vocabulary", "must be a list of words") }
+        }
+
+        if let h = obj["historyLimit"] {
+            let isBool = CFGetTypeID(h as CFTypeRef) == CFBooleanGetTypeID()
+            if !isBool, let n = h as? Int, (0...Config.maxHistoryLimit).contains(n), (h as? Double) == Double(n) {
+                c.historyLimit = n
+            } else {
+                issue("historyLimit", "must be a whole number from 0 (history off) to \(Config.maxHistoryLimit)")
+            }
         }
 
         yieldDefaultPhrases(&c)

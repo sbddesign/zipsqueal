@@ -24,6 +24,8 @@ Commands (Option+Space):
 | `unfocus` (or `defocus`) | takes focus out of the current text field. It tries, in order, clearing the field's focus, focusing the window, focusing the page (web and Electron apps), and Shift-Tab (web fields only), and checks after each one. The log's `method` shows what worked in each app. If nothing does, it says `unsupported`. You never need it just to switch apps: say the app name |
 | `show numbers` (or `numbers`) | draws a numbered badge on every button, link and text field in the front window |
 | `pick <N>` ("pick 12", "pick twelve") | presses that numbered element, or focuses it if it's a text field, then hides the numbers |
+| `show history` (or `history`) | opens **History…**: your recent transcripts, newest first, each with Copy, plus Copy all and Clear. Also in the menu |
+| `copy last` (or `copy that`) | puts your most recent transcript on the clipboard, e.g. dictation that missed its text box |
 | `about zipsqueal` | opens About Zipsqueal (version, licence). So does opening the app again while it runs, if the menu bar icon is hidden |
 | `hide numbers` | hides them; so do the Esc key and saying "escape" while they're shown |
 | `type <text>` | types the text |
@@ -32,6 +34,14 @@ Commands (Option+Space):
 A lone app name needs a close match (score 0.8) to a running app and must not be ambiguous. Saying "cancel" sends Esc, so to press a button named Cancel, say "click cancel".
 
 Names are matched loosely against what is on screen right now: running app names, the front app's window titles, and the labels in the front window's AX tree. A floating readout in the top right corner shows the transcript, the action and how long it took. It never takes focus. Every utterance is logged to `~/Library/Logs/zipsqueal/actions.jsonl`, with timings.
+
+## History
+
+What you dictate and say as commands is kept for **History…**, so text that didn't land in a field can be copied again. It stays on this Mac in `~/Library/Application Support/zipsqueal/history.json`, readable only by you. Noise whisper made up (skipped audio) is not kept. The action log (`~/Library/Logs/zipsqueal/actions.jsonl`, for debugging and latency numbers) records every utterance too:
+
+- With history on, it includes the transcript text.
+- With `"historyLimit": 0`, new lines say `"transcript": "(redacted: history off)"` with only its length. The spoken words, what they matched and the detail of no-match hints are left out. Command, app, result and timings stay, so `scripts/summarize-log.py` still works.
+- Lines already in the log are **not** rewritten when you turn history off, and **Clear** in the History window doesn't touch the log. To remove old transcripts, delete `~/Library/Logs/zipsqueal/actions.jsonl` (zipsqueal starts a new one). It keeps the last 200 by default; set `historyLimit` in the config file (0 turns history off and deletes the file). **Clear** in the window deletes it too.
 
 ## Local only
 

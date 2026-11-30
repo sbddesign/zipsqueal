@@ -62,10 +62,14 @@ final class AppController: NSObject, NSApplicationDelegate {
     /// Accessibility, re-checked every 2 s and on every key press. Main thread.
     private var axTrusted = false
     private var grantItem: NSMenuItem!
+    /// Recent transcripts for History… (#23). Main thread.
+    private let history: HistoryStore
+    private lazy var historyWindow = HistoryWindow(store: history)
 
     init(config: Config, store: ConfigStore, hotkeyOverride: HotkeySpec?, dictationOverride: HotkeySpec?, usePrompt: Bool) {
         self.config = config
         self.store = store
+        history = HistoryStore(limit: config.historyLimit)
         self.hotkeyOverride = hotkeyOverride
         self.dictationOverride = dictationOverride
         hotkeySpec = hotkeyOverride ?? config.commandHotkey
@@ -82,6 +86,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         setBarMark("")
         let menu = NSMenu()
         menu.addItem(withTitle: "About Zipsqueal", action: #selector(showAbout), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "History…", action: #selector(showHistory), keyEquivalent: "").target = self
         menu.addItem(.separator())
         statusLine = NSMenuItem(title: "Starting…", action: nil, keyEquivalent: "")
         menu.addItem(statusLine)
@@ -169,6 +174,11 @@ final class AppController: NSObject, NSApplicationDelegate {
             }
         }
         log.note("launch hotkey=\(hotkeySpec) dictation_hotkey=\(dictationSpec) prompt=\(usePrompt) ax_trusted=\(trusted) log=\(log.url.path)")
+        if let e = history.fileError {
+            // e.g. history is off but the old file couldn't be deleted.
+            log.note("history failed: \(e)")
+            panel.show("History: \(e)\nOpen the menu → History… to retry.", state: .error)
+        }
     }
 
     /// Sets the flags on every launch and activation, not once per pid:
@@ -242,6 +252,30 @@ final class AppController: NSObject, NSApplicationDelegate {
             r.result = "ok"
             r.method = "about panel"
             DispatchQueue.main.async { About.show() }
+        case .showHistory:
+            r.result = "ok"
+            r.method = "history window"
+            DispatchQueue.main.async { self.showHistory() }
+        case .copyLast:
+            r.method = "clipboard"
+            // One main-queue step (check, lookup, clipboard write), so a
+            // Clear or config reload can't land in between. `history` is
+            // main-thread state; this queue never blocks main.
+            let outcome = DispatchQueue.main.sync {
+                self.history.copyLast { text in
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(text, forType: .string)
+                }
+            }
+            switch outcome {
+            case let .success(last):
+                r.matched = last.text.count > 60 ? String(last.text.prefix(57)) + "…" : last.text
+                r.result = "ok"
+            case .failure(.off):
+                r.result = "no-match: history is off (historyLimit is 0)"
+            case .failure(.empty):
+                r.result = "no-match: nothing transcribed yet"
+            }
         case .hideNumbers:
             r.result = hints == nil ? "skipped: no numbers shown" : "ok"
             r.method = "overlay"
@@ -335,6 +369,8 @@ final class AppController: NSObject, NSApplicationDelegate {
             }
             config = new
             configRevision += 1
+            history.setLimit(new.historyLimit)
+            if let e = history.fileError { note += "; history failed: \(e)" }
             log.note(note)
             panel.show(note, state: note.contains("failed") || note.contains("NO hotkeys") ? .error : .done)
             status.configError = nil // fixed by this save
@@ -448,6 +484,11 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     @objc private func showAbout() { About.show() }
+
+    @objc private func showHistory() {
+        history.onChange = { [weak self] in self?.historyWindow.reload() }
+        historyWindow.show()
+    }
 
     /// Opening the app again (Finder, Spotlight, `open`) while it runs
     /// shows About: a way in when the menu bar item is hidden (#19).
@@ -567,7 +608,9 @@ final class AppController: NSObject, NSApplicationDelegate {
             DispatchQueue.main.async {
                 self.busy = false
                 self.setBarMark(self.axTrusted ? "" : "⚠")
-                self.log.write(r)
+                // History off means no transcript text is stored anywhere.
+                self.log.write(self.history.limit == 0 ? r.redactedForLog() : r)
+                if let e = HistoryEntry.from(r, mode: mode.rawValue) { self.history.append(e) }
                 let out = Readout.render(r)
                 self.panel.show(out.text, state: out.state)
             }
@@ -605,6 +648,10 @@ final class ActionLogFile {
     private func append(_ line: String) {
         print(line)
         fflush(stdout)
+        // Recreate the log if the user deleted it while zipsqueal runs.
+        if !FileManager.default.fileExists(atPath: url.path) {
+            FileManager.default.createFile(atPath: url.path, contents: nil)
+        }
         guard let h = try? FileHandle(forWritingTo: url) else { return }
         defer { try? h.close() }
         _ = try? h.seekToEnd()

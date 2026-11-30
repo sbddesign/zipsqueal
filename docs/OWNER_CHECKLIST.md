@@ -150,6 +150,14 @@ scripts/summarize-log.py --since <the time you noted>
 - [ ] **P5** While the readout is up, keep typing in the app you were using: it never takes focus, and clicks pass through it.
 - [ ] **P6** Finder shows the icon on `build/Zipsqueal.app`.
 
+## 3c. History (#23, 3 min)
+
+- [ ] **Y1** Dictate a sentence with nothing focused (so it doesn't land). Menu → **History…** shows it at the top as DICTATION with the time and app. **Copy** puts it on the clipboard; paste it somewhere.
+- [ ] **Y2** Say **"copy last"**: the readout says DONE and the clipboard has your last transcript. Say **"show history"**: the window opens.
+- [ ] **Y3** Close the window: focus goes back to the app you were using, and the next command acts on that app.
+- [ ] **Y4** Set `"historyLimit": 0` in the config file and save: the window says history is off and `~/Library/Application Support/zipsqueal/history.json` is gone. Set it back.
+- [ ] **Y5** Noise (a tap of the key with no speech) never shows up in History.
+
 ## 4. Hand back
 
 - [ ] Commit the filled-in `docs/SPIKE_AX_COVERAGE.md` to the branch, or send the files (`/tmp/axdump.md`, the summary output and your marks) in the Buzz thread and the PM will fill it in.
