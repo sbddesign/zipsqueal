@@ -23,8 +23,8 @@ final class AppController: NSObject, NSApplicationDelegate {
     var startupConfigError: String?
     /// Bumped on every successful reload; confirmations are bound to it.
     private var configRevision = 0
-    /// Hotkeys from a reload that arrived while a key was held; applied on release.
-    private var pendingHotkeys: (command: HotkeySpec, dictation: HotkeySpec)?
+    /// Registered pair, and the one pending from reloads while a key is held.
+    private var bindings: HotkeyBindings
     /// Say-it-twice for risky macros. `work` only.
     private var confirmGate = ConfirmGate()
     private var hotkeys: [HotKey] = []
@@ -64,6 +64,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         self.dictationOverride = dictationOverride
         hotkeySpec = hotkeyOverride ?? config.commandHotkey
         dictationSpec = dictationOverride ?? config.dictationHotkey
+        bindings = HotkeyBindings(registered: .init(command: hotkeySpec, dictation: dictationSpec))
         self.usePrompt = usePrompt
     }
 
@@ -308,15 +309,14 @@ final class AppController: NSObject, NSApplicationDelegate {
             panel.show("config.json: \(first)\n(kept the last good config; run `zipsqueal config check`)", state: .error)
         case let .success(new):
             var note = "config reloaded"
-            let cmd = hotkeyOverride ?? new.commandHotkey, dict = dictationOverride ?? new.dictationHotkey
-            if cmd != hotkeySpec || dict != dictationSpec {
-                if recording {
-                    // Can't swap the key that is being held; do it on release.
-                    pendingHotkeys = (cmd, dict)
-                    note += "; new hotkeys \(cmd) / \(dict) apply when you let go"
-                } else {
-                    note += "; " + applyHotkeys(cmd, dict)
-                }
+            let desired = HotkeyBindings.Pair(command: hotkeyOverride ?? new.commandHotkey,
+                                              dictation: dictationOverride ?? new.dictationHotkey)
+            // Every reload replaces any pending pair, so release applies what
+            // the file says now (not an earlier save from the same hold).
+            switch bindings.reload(desired: desired, keyHeld: recording) {
+            case .keep: break
+            case let .deferred(p): note += "; new hotkeys \(p.command) / \(p.dictation) apply when you let go"
+            case let .apply(p): note += "; " + applyHotkeys(p.command, p.dictation)
             }
             config = new
             configRevision += 1
@@ -335,6 +335,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             hotkeys = try makeHotkeys(cmd, dict)
             hotkeySpec = cmd
             dictationSpec = dict
+            bindings.didRegister(.init(command: cmd, dictation: dict))
             return "hotkeys now \(cmd) / \(dict)"
         } catch let newError {
             do {
@@ -351,9 +352,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     /// After a key is released: apply hotkeys from a reload that arrived
     /// while it was held.
     private func applyPendingHotkeys() {
-        guard let p = pendingHotkeys, !recording else { return }
-        pendingHotkeys = nil
-        guard p.command != hotkeySpec || p.dictation != dictationSpec else { return }
+        guard !recording, let p = bindings.released() else { return }
         let note = applyHotkeys(p.command, p.dictation)
         log.note("config: " + note)
         panel.show(note, state: note.contains("failed") ? .error : .done)
@@ -459,7 +458,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         recording = false
         // Not inside the Carbon release callback: that would unregister the
         // very hotkey whose event is being handled.
-        if pendingHotkeys != nil { DispatchQueue.main.async { self.applyPendingHotkeys() } }
+        if bindings.pending != nil { DispatchQueue.main.async { self.applyPendingHotkeys() } }
         busy = true
         statusItem.button?.title = "zsq …"
         let releasedAt = DispatchTime.now()

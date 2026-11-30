@@ -100,3 +100,53 @@ public struct HotkeySpec: Equatable, Sendable, CustomStringConvertible {
         return m
     }()
 }
+
+/// Which hotkey pair should be registered, across config reloads that may
+/// arrive while a key is held (a held Carbon hotkey can't be swapped).
+/// Every reload replaces any pending pair with the latest config's, so the
+/// pair applied on release is always what the file says now.
+public struct HotkeyBindings: Equatable, Sendable {
+    public struct Pair: Equatable, Sendable {
+        public let command: HotkeySpec
+        public let dictation: HotkeySpec
+        public init(command: HotkeySpec, dictation: HotkeySpec) {
+            self.command = command
+            self.dictation = dictation
+        }
+    }
+
+    public enum Step: Equatable, Sendable {
+        /// Nothing to change.
+        case keep
+        /// Register this pair now.
+        case apply(Pair)
+        /// A key is held; this pair is pending until release.
+        case deferred(Pair)
+    }
+
+    public private(set) var registered: Pair
+    public private(set) var pending: Pair?
+
+    public init(registered: Pair) { self.registered = registered }
+
+    /// A config reload asked for `desired`.
+    public mutating func reload(desired: Pair, keyHeld: Bool) -> Step {
+        if keyHeld {
+            pending = desired == registered ? nil : desired
+            return pending.map(Step.deferred) ?? .keep
+        }
+        pending = nil
+        return desired == registered ? .keep : .apply(desired)
+    }
+
+    /// The held key was released: the pending pair to apply, if any.
+    public mutating func released() -> Pair? {
+        defer { pending = nil }
+        guard let p = pending, p != registered else { return nil }
+        return p
+    }
+
+    /// Record what is actually registered after an apply (the new pair, or
+    /// the old one after a rollback).
+    public mutating func didRegister(_ pair: Pair) { registered = pair }
+}
