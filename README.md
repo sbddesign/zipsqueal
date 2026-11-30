@@ -54,7 +54,7 @@ Set either key's mode to **Hands-free** in **Settings…** (or `"mode": "session
 
 ## Voice detector
 
-Before a recording's text is used, it has to sound like speech. First a volume check drops taps that are too short or silent. Then the Silero voice activity detector, built into whisper.cpp and run on this Mac, scores it from 0 to 1. Below `voiceThreshold` (default 0.5) nothing happens and the readout says **No speech heard** with the score and threshold (`voice 0.12 · threshold 0.5`). Typing, a breath, a fan or hum are loud enough to pass the volume check, and whisper turns them into "you" or "and the next field." The detector stops them. The score is logged as `voiceScore` with each utterance. If it drops something you said, the readout shows the score: lower `voiceThreshold` in the config file, or set it to 0 to turn the detector off. It needs `scripts/fetch-model.sh silero`; without that model, only the volume check runs (the log says so at launch).
+Before a recording's text is used, it has to sound like speech. First a volume check drops taps that are too short or silent. Then the Silero voice activity detector, built into whisper.cpp and run on this Mac, scores it from 0 to 1. Below `voiceThreshold` (default 0.5) nothing happens and the readout says **No speech heard** with the score and threshold (`voice 0.12 · threshold 0.5`). Typing, a breath, a fan or hum are loud enough to pass the volume check, and whisper turns them into "you" or "and the next field." The detector stops them. The score is logged as `voiceScore` with each utterance. If it drops something you said, the readout shows the score: lower `voiceThreshold` in the config file, or set it to 0 to turn the detector off. `scripts/setup.sh` fetches its model (or run `scripts/fetch-model.sh silero`); without it, only the volume check runs (the log says so at launch).
 
 **Calibrating to your voice and room:** run `build/Zipsqueal.app/Contents/MacOS/zipsqueal vad-calibrate` in Terminal (macOS asks Terminal for the microphone once). It walks you through 10 minutes in five 2-minute parts: commands, typing, dictation, silence, your usual background. It scores every second, then prints a summary saying whether your speech clears the threshold and whether anything else would. It keeps only the scores (`~/Library/Logs/zipsqueal/vad-calibration-*.jsonl`), never the audio. `--minutes 2` makes a shorter run.
 
@@ -77,13 +77,24 @@ What you dictate and say as commands is kept for **History…**, so text that di
 Needs macOS 14+, and Xcode 16+ or its command line tools (built with Swift 6.2 / Xcode 26.2).
 
 ```sh
+scripts/setup.sh            # everything below that isn't done yet, then builds build/Zipsqueal.app
+open build/Zipsqueal.app
+```
+
+To update later, pull and run it again: `scripts/setup.sh --restart` quits the running Zipsqueal and opens the new build, and `--install` also copies it to /Applications. Each step skips what's already done, so a rerun only rebuilds. It runs, in order:
+
+```sh
 scripts/signing-identity.sh # once: a local signing identity so permission grants survive rebuilds
 scripts/fetch-model.sh      # 148 MB ggml-base.en model -> ~/Library/Application Support/zipsqueal/models/
 scripts/fetch-model.sh silero  # 885 KB voice detector; without it the volume check alone gates recordings
+scripts/bundle.sh           # builds build/Zipsqueal.app (release, signed with the local identity)
+```
+
+For development, also:
+
+```sh
 swift test                  # unit tests: grammar, matcher, hotkey parsing, no-network scan
-scripts/bundle.sh           # builds build/Zipsqueal.app (release, ad-hoc signed)
 scripts/check-no-network.sh
-open build/Zipsqueal.app
 ```
 
 On first launch macOS asks for **Accessibility** and **Microphone**. Grant both.
