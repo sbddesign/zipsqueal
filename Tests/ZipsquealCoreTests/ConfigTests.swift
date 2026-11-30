@@ -194,22 +194,57 @@ final class ConfigGrammarTests: XCTestCase {
 }
 
 final class ConfirmGateTests: XCTestCase {
-    func testSayItTwice() {
-        var g = ConfirmGate()
-        XCTAssertFalse(g.confirm(1, now: 0))
-        XCTAssertTrue(g.confirm(1, now: 3))
-        XCTAssertFalse(g.confirm(1, now: 4), "a confirmation is used up")
+    let close = Config.Macro(say: [["close", "tab"]], run: .keys(try! HotkeySpec.parseCombo("cmd+w")), apps: nil, confirm: true)
+    let quit = Config.Macro(say: [["quit", "app"]], run: .keys(try! HotkeySpec.parseCombo("cmd+q")), apps: nil, confirm: true)
+    func key(_ m: Config.Macro, rev: Int = 1, pid: Int32 = 100) -> ConfirmGate.Key {
+        ConfirmGate.Key(revision: rev, macro: m, targetPID: pid)
     }
 
-    func testTooLateOrDifferent() {
+    func testSayItTwice() {
         var g = ConfirmGate()
-        XCTAssertFalse(g.confirm(1, now: 0))
-        XCTAssertFalse(g.confirm(1, now: 6))
-        XCTAssertTrue(g.confirm(1, now: 7), "the late one re-armed it")
-        XCTAssertFalse(g.confirm(2, now: 8))
-        XCTAssertFalse(g.confirm(1, now: 9), "a different macro disarmed it")
-        g.reset()
-        XCTAssertFalse(g.confirm(1, now: 10))
+        XCTAssertFalse(g.confirm(key(close), now: 0))
+        XCTAssertTrue(g.confirm(key(close), now: 3))
+        XCTAssertFalse(g.confirm(key(close), now: 4), "a confirmation is used up")
+    }
+
+    func testTooLate() {
+        var g = ConfirmGate()
+        XCTAssertFalse(g.confirm(key(close), now: 0))
+        XCTAssertFalse(g.confirm(key(close), now: 6))
+        XCTAssertTrue(g.confirm(key(close), now: 7), "the late one re-armed it")
+    }
+
+    func testReloadThatPutsAnotherMacroInTheSlotDoesNotConfirm() {
+        // Review of d220197: arm "close tab", reload so "quit app" sits at the
+        // same index, say "quit app" once.
+        var g = ConfirmGate()
+        XCTAssertFalse(g.confirm(key(close, rev: 1), now: 0))
+        XCTAssertFalse(g.confirm(key(quit, rev: 2), now: 1))
+        // Even the same macro after a reload needs saying twice again.
+        var h = ConfirmGate()
+        XCTAssertFalse(h.confirm(key(close, rev: 1), now: 0))
+        XCTAssertFalse(h.confirm(key(close, rev: 2), now: 1))
+        XCTAssertTrue(h.confirm(key(close, rev: 2), now: 2))
+    }
+
+    func testSwitchingAppsBetweenRepetitionsDoesNotConfirm() {
+        var g = ConfirmGate()
+        XCTAssertFalse(g.confirm(key(close, pid: 100), now: 0))
+        XCTAssertFalse(g.confirm(key(close, pid: 200), now: 1), "armed for app 100, said again in app 200")
+        XCTAssertTrue(g.confirm(key(close, pid: 200), now: 2))
+    }
+
+    func testResetDisarms() {
+        var g = ConfirmGate()
+        XCTAssertFalse(g.confirm(key(close), now: 0))
+        g.reset() // e.g. an unconfirmed macro or any other command in between
+        XCTAssertFalse(g.confirm(key(close), now: 1))
+    }
+
+    func testClockGoingBackwardsDoesNotConfirm() {
+        var g = ConfirmGate()
+        XCTAssertFalse(g.confirm(key(close), now: 10))
+        XCTAssertFalse(g.confirm(key(close), now: 9))
     }
 }
 

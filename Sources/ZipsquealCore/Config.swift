@@ -433,22 +433,37 @@ private struct Validator {
 
 /// Say-it-twice for macros with `"confirm": true`: the first utterance
 /// arms it, the same macro again within `Config.confirmSeconds` runs it.
-/// Anything else in between disarms it.
+///
+/// What is armed is the whole `Key`: which config revision, which macro
+/// (by content, not index) and which app it would go to. A reload that
+/// moves another macro into the same slot, or a switch to another app
+/// between the two utterances, therefore never confirms. Any other
+/// utterance (including an unconfirmed macro) disarms it: callers `reset`.
 public struct ConfirmGate: Sendable {
-    private var pending: (index: Int, at: Double)?
+    public struct Key: Equatable, Sendable {
+        public let revision: Int
+        public let macro: Config.Macro
+        public let targetPID: Int32
+        public init(revision: Int, macro: Config.Macro, targetPID: Int32) {
+            self.revision = revision
+            self.macro = macro
+            self.targetPID = targetPID
+        }
+    }
+
+    private var pending: (key: Key, at: Double)?
 
     public init() {}
 
     /// True when this utterance confirms an armed macro and it should run.
-    public mutating func confirm(_ index: Int, now: Double) -> Bool {
-        if let p = pending, p.index == index, now - p.at <= Config.confirmSeconds {
+    public mutating func confirm(_ key: Key, now: Double) -> Bool {
+        if let p = pending, p.key == key, now - p.at <= Config.confirmSeconds, now >= p.at {
             pending = nil
             return true
         }
-        pending = (index, now)
+        pending = (key, now)
         return false
     }
 
-    /// Any other utterance cancels a pending confirmation.
     public mutating func reset() { pending = nil }
 }
