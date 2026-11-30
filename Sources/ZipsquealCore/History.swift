@@ -89,6 +89,27 @@ public final class HistoryStore {
     /// history off for.
     public var last: HistoryEntry? { limit == 0 ? nil : entries.last }
 
+    /// What may be shown or copied: nothing while history is off, even if
+    /// a failed delete left entries in memory (they are kept only so a
+    /// retry knows the file still holds them).
+    public var visibleEntries: [HistoryEntry] { limit == 0 ? [] : entries }
+
+    /// Copying is allowed only for visible entries.
+    public var canCopy: Bool { !visibleEntries.isEmpty }
+
+    /// "copy last" in one step on the main thread: the off check, the
+    /// lookup and the clipboard write can't be split by a Clear or a config
+    /// reload. `write` puts the text on the clipboard. Returns the copied
+    /// entry, or why nothing was copied.
+    public func copyLast(write: (String) -> Void) -> Result<HistoryEntry, CopyLastRefusal> {
+        if limit == 0 { return .failure(.off) }
+        guard let e = entries.last else { return .failure(.empty) }
+        write(e.text)
+        return .success(e)
+    }
+
+    public enum CopyLastRefusal: Error, Equatable { case off, empty }
+
     /// Repeats the operation that failed. Returns whether it worked.
     @discardableResult
     public func retry() -> Bool {

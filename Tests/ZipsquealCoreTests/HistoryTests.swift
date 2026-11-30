@@ -318,6 +318,15 @@ final class HistoryFailurePathTests: XCTestCase {
         XCTAssertNotNil(s.fileError)
         XCTAssertFalse(s.entries.isEmpty, "precondition: the failed delete kept the entries")
         XCTAssertNil(s.last, "copy last would hand back a transcript after history was turned off")
+        // The window and both copy paths see nothing either.
+        XCTAssertEqual(s.visibleEntries, [])
+        XCTAssertFalse(s.canCopy)
+        var written: [String] = []
+        XCTAssertEqual(s.copyLast { written.append($0) }, .failure(.off))
+        XCTAssertEqual(written, [], "clipboard written while history is off")
+        // The error stays visible for Retry.
+        XCTAssertNotNil(s.fileError)
+        XCTAssertEqual(s.failedOp, .delete)
     }
 
     func testParentWithoutSearchPermissionIsNotDeleted() throws {
@@ -333,5 +342,22 @@ final class HistoryFailurePathTests: XCTestCase {
         XCTAssertTrue(fm.fileExists(atPath: url.path))
         XCTAssertTrue(s.retry())
         XCTAssertFalse(fm.fileExists(atPath: url.path))
+    }
+}
+
+final class CopyLastTests: XCTestCase {
+    func testCopyLastWritesNewestAndRefusesWhenEmptyOrOff() {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("zsq-cl-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let s = HistoryStore(url: url, limit: 5)
+        var written: [String] = []
+        XCTAssertEqual(s.copyLast { written.append($0) }, .failure(.empty))
+        s.append(HistoryEntry(time: Date(), text: "one", mode: "dictation", state: "done", app: nil))
+        s.append(HistoryEntry(time: Date(), text: "two", mode: "dictation", state: "done", app: nil))
+        XCTAssertEqual(try s.copyLast { written.append($0) }.get().text, "two")
+        XCTAssertTrue(s.canCopy)
+        s.setLimit(0)
+        XCTAssertEqual(s.copyLast { written.append($0) }, .failure(.off))
+        XCTAssertEqual(written, ["two"])
     }
 }

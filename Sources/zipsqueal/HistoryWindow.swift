@@ -50,23 +50,27 @@ final class HistoryWindow: NSObject, NSWindowDelegate {
         let visible = scroll?.contentSize.width ?? Self.width
         let width = visible - 2 * Self.rowPad
         var y: CGFloat = Self.rowPad
-        let entries = store.entries.reversed()
+        let entries = store.visibleEntries.reversed()
         if store.limit == 0 {
             y = addNote("History is off. Set \"historyLimit\" in the config file to keep recent transcripts.", y, width)
         } else if entries.isEmpty {
             y = addNote("Nothing yet. What you dictate or say as a command shows up here.", y, width)
         }
         for (i, e) in entries.enumerated() {
-            let row = HistoryRow(entry: e, width: width) { [weak self] in self?.copy(e.text) }
+            let row = HistoryRow(entry: e, width: width) { [weak self] in
+                // Re-checked at click time: history may have been turned off.
+                guard let self, self.store.canCopy else { return }
+                self.copy(e.text)
+            }
             row.setAccessibilityLabel("Transcript \(i + 1)")
             row.frame.origin = NSPoint(x: Self.rowPad, y: y)
             list.addSubview(row)
             y += row.frame.height + 8
         }
         list.frame = NSRect(x: 0, y: 0, width: visible, height: max(y + Self.rowPad - 8, window.contentView!.bounds.height - 44))
-        copyAll.isEnabled = !store.entries.isEmpty
+        copyAll.isEnabled = store.canCopy
         // A failed delete leaves Clear on, so it doubles as Retry.
-        clear.isEnabled = !store.entries.isEmpty || store.fileError != nil
+        clear.isEnabled = store.canCopy || store.fileError != nil
         clear.title = store.fileError != nil ? "Retry" : "Clear"
         if let e = store.fileError {
             footer.stringValue = "⚠ " + e
@@ -74,7 +78,7 @@ final class HistoryWindow: NSObject, NSWindowDelegate {
             footer.toolTip = e
         } else {
             footer.stringValue = store.limit == 0 ? "History off"
-                : "\(store.entries.count) of \(store.limit) kept · on this Mac only"
+                : "\(store.visibleEntries.count) of \(store.limit) kept · on this Mac only"
             footer.textColor = NSColor.white.withAlphaComponent(0.5)
             footer.toolTip = nil
         }
@@ -97,7 +101,8 @@ final class HistoryWindow: NSObject, NSWindowDelegate {
 
     @objc private func copyAllAction() {
         // Oldest first, one per line, as they were said.
-        copy(store.entries.map(\.text).joined(separator: "\n"))
+        guard store.canCopy else { return }
+        copy(store.visibleEntries.map(\.text).joined(separator: "\n"))
         copyAll.title = "Copied"
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in self?.copyAll.title = "Copy all" }
     }

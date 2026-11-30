@@ -258,19 +258,23 @@ final class AppController: NSObject, NSApplicationDelegate {
             DispatchQueue.main.async { self.showHistory() }
         case .copyLast:
             r.method = "clipboard"
-            // `history` is main-thread state; this queue never blocks main.
-            // Off is checked first: a failed delete can leave old entries in
-            // memory, and they must not reach the clipboard.
-            let (off, last) = DispatchQueue.main.sync { (self.history.limit == 0, self.history.last) }
-            if !off, let last {
-                DispatchQueue.main.sync {
+            // One main-queue step (check, lookup, clipboard write), so a
+            // Clear or config reload can't land in between. `history` is
+            // main-thread state; this queue never blocks main.
+            let outcome = DispatchQueue.main.sync {
+                self.history.copyLast { text in
                     NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(last.text, forType: .string)
+                    NSPasteboard.general.setString(text, forType: .string)
                 }
+            }
+            switch outcome {
+            case let .success(last):
                 r.matched = last.text.count > 60 ? String(last.text.prefix(57)) + "…" : last.text
                 r.result = "ok"
-            } else {
-                r.result = off ? "no-match: history is off (historyLimit is 0)" : "no-match: nothing transcribed yet"
+            case .failure(.off):
+                r.result = "no-match: history is off (historyLimit is 0)"
+            case .failure(.empty):
+                r.result = "no-match: nothing transcribed yet"
             }
         case .hideNumbers:
             r.result = hints == nil ? "skipped: no numbers shown" : "ok"
