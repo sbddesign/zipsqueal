@@ -18,6 +18,12 @@ final class ReadoutTests: XCTestCase {
         }
     }
 
+    func testVoiceCancelShowsCancelled() {
+        let out = Readout.render(rec("cancel", "empty", "skipped: cancelled by voice"))
+        XCTAssertEqual(out.text, "Cancelled: recording discarded")
+        XCTAssertEqual(out.state, .refused)
+    }
+
     func testStates() {
         XCTAssertEqual(Readout.render(rec("Signal", "switch-to", "ok")).state, .done)
         XCTAssertEqual(Readout.render(rec("hello", "no-match", "no-match: nothing done")).state, .refused)

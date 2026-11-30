@@ -61,6 +61,9 @@ public enum Readout {
     /// transcripts never show their text: whisper invents phantom URLs and
     /// credits from noise, and those are not something the user said.
     public static func render(_ r: ActionRecord) -> (text: String, state: ReadoutState) {
+        if r.result.hasPrefix("skipped: cancelled") {
+            return ("Cancelled: recording discarded", .refused)
+        }
         if r.result.hasPrefix("skipped") || r.command == "empty" {
             return ("(ignored noise)", .info)
         }

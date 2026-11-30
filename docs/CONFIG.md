@@ -12,6 +12,10 @@ The app writes the default file on first launch. That file leaves `verbs` and `p
 
 Here `zipsqueal` is the binary inside the bundle: `build/Zipsqueal.app/Contents/MacOS/zipsqueal`.
 
+## Settings window
+
+**Settings…** (menu bar, ⌘,) changes the two keys and hold/toggle without editing the file. It rewrites config.json with sorted keys and pretty-printing, keeping every other section and every `note`. It won't save over a file that currently has errors; fix those first. If the file changed while the window was open (say your agent edited it), Save writes nothing and offers to load the current file. Zipsqueal's own hotkeys are paused while the window is open, so it can record any combination. They come back when you close the window, using whatever the file now says.
+
 ## Format
 
 JSON has no comments, so every object can carry a `"note"` string, which zipsqueal ignores. Every section except `version` is optional. A missing section uses the built-in default, which is exactly how zipsqueal behaves with no file. The machine-readable schema is [`schema/config.schema.json`](../schema/config.schema.json). `config check` is the final word, though: it also catches things a schema can't, such as bad key names, risky keys and clashing phrases.
@@ -54,7 +58,7 @@ JSON has no comments, so every object can carry a `"note"` string, which zipsque
 
 | Section | What it does |
 |---|---|
-| `hotkeys` | `command`: hold to say a command. `dictation`: hold to type what you say. Each is modifiers plus one key (`option+space`, `cmd+shift+f5`), and they must differ. Changing them re-registers the keys. If the new keys can't be registered, the old ones stay and the readout says why. `--hotkey` / `--dictation-hotkey` on the command line override the file for one run. |
+| `hotkeys` | `command`: hold to say a command. `dictation`: hold to type what you say. Each is a key string (modifiers plus one key: `option+space`, `cmd+shift+f5`), which means hold to talk, or an object `{ "keys": "ctrl+option+d", "mode": "toggle", "maxSeconds": 60 }`. In **toggle** mode you press once to start and once more to stop. Esc (or a recording that is just "cancel") throws the recording away, and it stops by itself after `maxSeconds` (1–300, default 60). The two keys must differ. Changing them re-registers the keys; if the new keys can't be registered, the old ones stay and the readout says why. **Settings…** in the menu edits this section for you. `--hotkey` / `--dictation-hotkey` on the command line override the file for one run. |
 | `verbs` | The words that start a command. `switch to <app>`, `window <title>`, `click <label>`, `pick <number>`, `type <text>`. A list here **replaces** the default for that verb, so include everything you want to keep. |
 | `phrases` | Whole phrases for fixed commands, matched exactly. A list here replaces the default. Phrases are checked before verbs: `focus` (a switch verb) never swallows `unfocus` or `unfocused`, and `number` (pick) never swallows `numbers`. The defaults include whisper's usual mishearings of short commands ("unfocused", "escaped", "show number"); add your own the same way. |
 | `bareAppNames` | `true`: saying a running app's name on its own ("Signal") switches to it. |

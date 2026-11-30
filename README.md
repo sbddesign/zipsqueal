@@ -70,7 +70,7 @@ On first launch macOS asks for **Accessibility** and **Microphone**. Grant both.
 
 **Hotkey conflict:** Handy also uses Option+Space by default. Quit Handy or change its key before you start zipsqueal. Otherwise both apps react to the key. The dictation key, Ctrl+Option+D, avoids Handy's keys (Option+Space, Option+Shift+Space) and macOS's input-source keys (Ctrl+Space, Ctrl+Option+Space). To change either key:
 
-set `"hotkeys"` in the config file, or override them for one run:
+use **Settings…** in the menu (you can also choose hold to talk or press to start / press again to stop for each key), set `"hotkeys"` in the config file, or override them for one run:
 
 ```sh
 build/Zipsqueal.app/Contents/MacOS/zipsqueal --hotkey cmd+shift+f5 --dictation-hotkey cmd+shift+f6
