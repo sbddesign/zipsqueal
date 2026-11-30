@@ -64,6 +64,12 @@ public enum Readout {
         if r.result.hasPrefix("skipped: cancelled") {
             return ("Cancelled: recording discarded", .refused)
         }
+        // A recording the voice detector rejected: say so, with the score,
+        // so quiet speech that was wrongly dropped is visible (#33).
+        if r.result.hasPrefix("skipped: audio noSpeech") {
+            let score = r.voiceScore.map { String(format: " (voice %.2f)", $0) } ?? ""
+            return ("No speech heard\(score). Nothing done.", .info)
+        }
         if r.result.hasPrefix("skipped") || r.command == "empty" {
             return ("(ignored noise)", .info)
         }

@@ -46,6 +46,9 @@ final class AppController: NSObject, NSApplicationDelegate {
     private let panel = ReadoutPanel()
     private let recorder = Recorder()
     private var transcriber: Transcriber?
+    /// Silero gate (#33). Nil when its model isn't installed: the volume
+    /// check alone decides, as before.
+    private var voiceDetector: VoiceDetector?
     private let log = ActionLogFile()
     private let work = DispatchQueue(label: "zipsqueal.work")
 
@@ -180,6 +183,14 @@ final class AppController: NSObject, NSApplicationDelegate {
                 DispatchQueue.main.async {
                     self.status.modelError = "\(error)"
                     self.showStatus(readout: true)
+                }
+            }
+            do {
+                let v = try VoiceDetector()
+                DispatchQueue.main.async { self.voiceDetector = v }
+            } catch {
+                DispatchQueue.main.async {
+                    self.log.note("voice detector off: \(error); the volume check alone gates recordings")
                 }
             }
         }
@@ -706,15 +717,26 @@ final class AppController: NSObject, NSApplicationDelegate {
         let prompt = usePrompt && mode == .command
             ? vocabularyPrompt(appNames: appNames, extra: cfg.vocabulary) : nil
         let grammar = CommandGrammar(config: cfg, prompt: prompt)
+        let detector = cfg.voiceThreshold > 0 ? voiceDetector : nil
         work.async {
-            let text = transcriber.transcribe(samples, prompt: prompt)
+            // A tap shorter than this is padded to 1 s of silence, and whisper
+            // then tends to invent "Thank you." or "you"; typing and breath
+            // become "and the next field." Only audio that passes the volume
+            // check and the voice detector reaches whisper (#33).
+            var voiceMs: Double?
+            let screened = AudioGate.screen(
+                samples, sampleRate: Recorder.sampleRate, threshold: cfg.voiceThreshold,
+                score: detector.map { d in {
+                    let t = DispatchTime.now()
+                    defer { voiceMs = ms(since: t) }
+                    return d.score(samples)
+                } },
+                transcribe: { transcriber.transcribe(samples, prompt: prompt) })
+            let gate = screened.verdict, voice = screened.voice
+            let text = screened.text ?? ""
             let tText = ms(since: releasedAt)
             let snap = self.snapshot ?? AXSnapshot.take(app: nil)
             self.snapshot = nil
-            // A tap shorter than this is padded to 1 s of silence, and whisper
-            // then tends to invent "Thank you." or "you". Drop recordings
-            // that are too short or too quiet to hold speech.
-            let gate = AudioGate.check(samples, sampleRate: Recorder.sampleRate)
             var cmd: Command = gate != .speech ? .empty
                 : mode == .command ? grammar.parse(text, appNames: appNames, frontApp: snap.app?.localizedName)
                 : CommandParser.dictation(text)
@@ -732,6 +754,8 @@ final class AppController: NSObject, NSApplicationDelegate {
             r.timings.pressToFirstAudioMs = firstAudio.map(round1)
             r.timings.audioMs = round1(Double(samples.count) / Recorder.sampleRate * 1000)
             r.audioPeakRMS = (AudioGate.peakRMS(samples, sampleRate: Recorder.sampleRate) * 10000).rounded() / 10000
+            r.voiceScore = voice.map { ($0.maxProb * 1000).rounded() / 1000 }
+            r.timings.voiceMs = voiceMs.map(round1)
             if gate != .speech { r.result = "skipped: audio \(gate)" }
             if voiceCancelled { r.result = "skipped: cancelled by voice" }
             r.timings.snapshotMs = round1(snap.elapsedMs)

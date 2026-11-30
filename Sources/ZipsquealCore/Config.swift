@@ -23,7 +23,12 @@ public struct Config: Sendable {
     /// How many recent transcripts History… keeps (0 = off, nothing stored).
     public var historyLimit: Int = Config.defaultHistoryLimit
 
+    /// Voice detector score a recording needs before its text is used
+    /// (#33). 0 turns the detector off (the volume check alone decides).
+    public var voiceThreshold: Double = Config.defaultVoiceThreshold
+
     public static let defaultHistoryLimit = 200
+    public static let defaultVoiceThreshold = 0.5
     public static let maxHistoryLimit = 5000
 
     public enum Verb: String, CaseIterable, Sendable {
@@ -255,7 +260,8 @@ public enum ConfigLoader {
             { "say": ["go back"], "action": { "click": "Back" } }
           ],
           "vocabulary": [],
-          "historyLimit": \(d.historyLimit)
+          "historyLimit": \(d.historyLimit),
+          "voiceThreshold": \(d.voiceThreshold)
         }
 
         """
@@ -305,7 +311,7 @@ private struct Validator {
             issue("", "the file must be one JSON object { … }")
             return c
         }
-        checkKeys(obj, ["version", "hotkeys", "verbs", "phrases", "bareAppNames", "apps", "commands", "vocabulary", "historyLimit"], "")
+        checkKeys(obj, ["version", "hotkeys", "verbs", "phrases", "bareAppNames", "apps", "commands", "vocabulary", "historyLimit", "voiceThreshold"], "")
 
         if let v = obj["version"] {
             let isBool = CFGetTypeID(v as CFTypeRef) == CFBooleanGetTypeID()
@@ -444,6 +450,15 @@ private struct Validator {
                 c.historyLimit = n
             } else {
                 issue("historyLimit", "must be a whole number from 0 (history off) to \(Config.maxHistoryLimit)")
+            }
+        }
+
+        if let v = obj["voiceThreshold"] {
+            let isBool = CFGetTypeID(v as CFTypeRef) == CFBooleanGetTypeID()
+            if !isBool, let n = v as? Double, n.isFinite, (0...1).contains(n) {
+                c.voiceThreshold = n
+            } else {
+                issue("voiceThreshold", "must be a number from 0 (voice detector off) to 1")
             }
         }
 

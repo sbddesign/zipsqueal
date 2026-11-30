@@ -18,6 +18,17 @@ final class ReadoutTests: XCTestCase {
         }
     }
 
+    func testVoiceDetectorRejectShowsScoreNotText() {
+        // #33: wrongly dropped quiet speech must be visible, the phantom text must not.
+        var r = rec("you", "empty", "skipped: audio noSpeech")
+        r.voiceScore = 0.12
+        let out = Readout.render(r)
+        XCTAssertEqual(out.text, "No speech heard (voice 0.12). Nothing done.")
+        XCTAssertFalse(out.text.contains("you"))
+        r.voiceScore = nil
+        XCTAssertEqual(Readout.render(r).text, "No speech heard. Nothing done.")
+    }
+
     func testVoiceCancelShowsCancelled() {
         let out = Readout.render(rec("cancel", "empty", "skipped: cancelled by voice"))
         XCTAssertEqual(out.text, "Cancelled: recording discarded")

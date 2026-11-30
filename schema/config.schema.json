@@ -279,6 +279,12 @@
       "minimum": 0,
       "maximum": 5000,
       "description": "Recent transcripts kept for History… (0 = off)."
+    },
+    "voiceThreshold": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "description": "Voice detector score (0–1) a recording needs before its text is used; 0 turns the detector off. Default 0.5."
     }
   }
 }

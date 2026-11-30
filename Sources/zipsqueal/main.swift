@@ -22,6 +22,12 @@ usage:
       front, runs each ;-separated command as if spoken (same code as the
       menu app, keys included), prints each result, then gives the front
       back to the app that had it.
+  zipsqueal vad-calibrate [--minutes 10] [--threshold 0.5] [--file <audio-file>]
+      Guided mic run for the voice detector: prompts you through speaking,
+      typing, dictating, silence and your usual background, scores every
+      second, and summarizes how voiceThreshold would treat each part.
+      Saves only the scores (~/Library/Logs/zipsqueal/vad-calibration-*.jsonl),
+      never audio. --file scores a recording instead of the mic.
   zipsqueal transcribe <audio-file> [--no-prompt]
       Transcribe a file with the local model and time it (no mic, no AX).
   zipsqueal parse <text>
@@ -82,6 +88,15 @@ case "focusprobe":
     let script = takeValue("--run")
     guard args.isEmpty else { fail("unknown arguments: \(args)\n\n\(usage)") }
     exit(FocusProbe.run(app: appName, label: label, script: script))
+
+case "vad-calibrate":
+    args.removeFirst()
+    var o = Calibrate.Options()
+    if let m = takeValue("--minutes") { guard let v = Double(m), v > 0, v <= 60 else { fail("--minutes must be 0-60") }; o.minutes = v }
+    if let t = takeValue("--threshold") { guard let v = Double(t), (0...1).contains(v) else { fail("--threshold must be 0-1") }; o.threshold = v }
+    o.file = takeValue("--file")
+    guard args.isEmpty else { fail("unknown arguments: \(args)\n\n\(usage)") }
+    exit(Calibrate.run(o))
 
 case "transcribe":
     args.removeFirst()
@@ -162,9 +177,12 @@ enum TranscribeFile {
             let text = tr.transcribe(samples, prompt: prompt)
             let runMs = ms(since: t1)
             let cmd = CommandParser.parse(text, appNames: AXDump.testApps.map(\.name))
+            let detector = try? VoiceDetector()
+            let voice = detector?.score(samples)
+            let threshold = (try? ConfigStore().load().get())?.voiceThreshold ?? Config.defaultVoiceThreshold
             print("""
             model: \(tr.modelPath)
-            audio: \(round1(Double(samples.count) / Recorder.sampleRate * 1000)) ms, peak RMS \(AudioGate.peakRMS(samples, sampleRate: Recorder.sampleRate)), gate: \(AudioGate.check(samples, sampleRate: Recorder.sampleRate))
+            audio: \(round1(Double(samples.count) / Recorder.sampleRate * 1000)) ms, peak RMS \(AudioGate.peakRMS(samples, sampleRate: Recorder.sampleRate)), voice: \(voice.map { String(format: "%.3f", $0.maxProb) } ?? "detector off"), gate: \(AudioGate.check(samples, sampleRate: Recorder.sampleRate, voice: voice, threshold: threshold))
             load: \(Int(loadMs)) ms, transcribe (warm): \(Int(runMs)) ms
             transcript: \(text)
             parsed: \(cmd.logName)\(cmd.target.map { ": \($0)" } ?? "")

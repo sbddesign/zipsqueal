@@ -40,6 +40,17 @@ final class Recorder: @unchecked Sendable {
         try engine.start()
     }
 
+    /// Everything recorded since the last drain, removed from the recorder
+    /// (for `vad-calibrate`, which scores the mic second by second and must
+    /// not keep ten minutes of audio).
+    func drain() -> [Float] {
+        lock.withLock {
+            let out = samples
+            samples.removeAll(keepingCapacity: true)
+            return out
+        }
+    }
+
     /// Stops and returns everything recorded since `start`.
     func stop() -> [Float] {
         engine.inputNode.removeTap(onBus: 0)
