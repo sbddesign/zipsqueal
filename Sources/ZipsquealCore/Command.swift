@@ -266,6 +266,24 @@ public enum AudioGate {
         case speech
         case tooShort
         case tooQuiet
+        /// Loud enough, but the voice detector found no speech in it (#33):
+        /// typing, a breath, a fan. whisper turns these into "you".
+        case noSpeech
+    }
+
+    /// The voice detector's verdict on a recording: its highest per-frame
+    /// speech probability (Silero, 0–1).
+    public struct VoiceScore: Equatable, Sendable {
+        public var maxProb: Float
+        public init(maxProb: Float) { self.maxProb = maxProb }
+    }
+
+    /// The energy checks, then the voice detector. `voice` nil means no
+    /// detector (model missing, or `voiceThreshold` 0): energy decides alone.
+    public static func check(_ samples: [Float], sampleRate: Double, voice: VoiceScore?, threshold: Double) -> Verdict {
+        let energy = check(samples, sampleRate: sampleRate)
+        guard energy == .speech, let voice, threshold > 0 else { return energy }
+        return Double(voice.maxProb) >= threshold ? .speech : .noSpeech
     }
 
     public static func check(_ samples: [Float], sampleRate: Double) -> Verdict {

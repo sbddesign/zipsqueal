@@ -40,6 +40,12 @@ final class Recorder: @unchecked Sendable {
         try engine.start()
     }
 
+    /// Samples recorded so far from index `from`, without stopping (for
+    /// `vad-calibrate`, which scores the mic second by second).
+    func peek(from: Int) -> [Float] {
+        lock.withLock { from < samples.count ? Array(samples[from...]) : [] }
+    }
+
     /// Stops and returns everything recorded since `start`.
     func stop() -> [Float] {
         engine.inputNode.removeTap(onBus: 0)

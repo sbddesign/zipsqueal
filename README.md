@@ -38,6 +38,12 @@ A lone app name needs a close match (score 0.8) to a running app and must not be
 
 Names are matched loosely against what is on screen right now: running app names, the front app's window titles, and the labels in the front window's AX tree. A floating readout in the top right corner shows the transcript, the action and how long it took. It never takes focus. Every utterance is logged to `~/Library/Logs/zipsqueal/actions.jsonl`, with timings.
 
+## Voice detector
+
+Before a recording's text is used, it has to sound like speech. First a volume check drops taps that are too short or silent. Then the Silero voice activity detector, built into whisper.cpp and run on this Mac, scores it from 0 to 1. Below `voiceThreshold` (default 0.5) nothing happens and the readout says **No speech heard (voice 0.12)**. Typing, a breath, a fan or hum are loud enough to pass the volume check, and whisper turns them into "you" or "and the next field." The detector stops them. The score is logged as `voiceScore` with each utterance. If it drops something you said, the readout shows the score: lower `voiceThreshold` in the config file, or set it to 0 to turn the detector off. It needs `scripts/fetch-model.sh silero`; without that model, only the volume check runs (the log says so at launch).
+
+**Calibrating to your voice and room:** run `build/Zipsqueal.app/Contents/MacOS/zipsqueal vad-calibrate` in Terminal (macOS asks Terminal for the microphone once). It walks you through 10 minutes in five 2-minute parts: commands, typing, dictation, silence, your usual background. It scores every second, then prints a summary saying whether your speech clears the threshold and whether anything else would. It keeps only the scores (`~/Library/Logs/zipsqueal/vad-calibration-*.jsonl`), never the audio. `--minutes 2` makes a shorter run.
+
 ## History
 
 What you dictate and say as commands is kept for **History…**, so text that didn't land in a field can be copied again. It stays on this Mac in `~/Library/Application Support/zipsqueal/history.json`, readable only by you. Noise whisper made up (skipped audio) is not kept. The action log (`~/Library/Logs/zipsqueal/actions.jsonl`, for debugging and latency numbers) records every utterance too:
@@ -49,7 +55,7 @@ What you dictate and say as commands is kept for **History…**, so text that di
 ## Local only
 
 - The app contains no network code. `NoNetworkTests` scans the Swift sources, and `scripts/check-no-network.sh` checks the linked app and whisper framework for networking symbols.
-- Only two steps use the network: building (SwiftPM downloads the pinned whisper.cpp release, checked by sha256 in `Package.swift`) and `scripts/fetch-model.sh` (downloads the model once from a pinned Hugging Face revision, checked by sha256).
+- Only two steps use the network: building (SwiftPM downloads the pinned whisper.cpp release, checked by sha256 in `Package.swift`) and `scripts/fetch-model.sh` (downloads each model once from a pinned Hugging Face revision, checked by sha256).
 - The mic runs only while one of the two keys is held.
 
 ## Build
@@ -59,6 +65,7 @@ Needs macOS 14+, and Xcode 16+ or its command line tools (built with Swift 6.2 /
 ```sh
 scripts/signing-identity.sh # once: a local signing identity so permission grants survive rebuilds
 scripts/fetch-model.sh      # 148 MB ggml-base.en model -> ~/Library/Application Support/zipsqueal/models/
+scripts/fetch-model.sh silero  # 885 KB voice detector; without it the volume check alone gates recordings
 swift test                  # unit tests: grammar, matcher, hotkey parsing, no-network scan
 scripts/bundle.sh           # builds build/Zipsqueal.app (release, ad-hoc signed)
 scripts/check-no-network.sh

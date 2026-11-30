@@ -20,6 +20,9 @@ public struct ActionRecord: Codable, Equatable, Sendable {
     public var timings: Timings
     /// Loudest 100 ms RMS of the recording, logged to tune `AudioGate.minPeakRMS`.
     public var audioPeakRMS: Float?
+    /// The voice detector's highest speech probability for the recording
+    /// (0–1), logged to tune `voiceThreshold`. Nil when the detector is off.
+    public var voiceScore: Float?
     /// Length of the transcript, set when the text itself is redacted.
     public var transcriptChars: Int?
 
@@ -34,6 +37,8 @@ public struct ActionRecord: Codable, Equatable, Sendable {
         /// Time spent re-setting the Electron flag and waiting for the tree
         /// to fill, when the first walk found a bare window shell.
         public var refillMs: Double?
+        /// Voice detector over the recording (#33).
+        public var voiceMs: Double?
         /// Key release to transcript ready.
         public var releaseToTranscriptMs: Double?
         /// Key release to action finished: the number the spike reports.

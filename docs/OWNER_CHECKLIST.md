@@ -15,6 +15,7 @@ Don't open Zipsqueal yet. The menu app turns on the Electron/Chromium accessibil
 cd zipsqueal
 scripts/signing-identity.sh   # once; later rebuilds keep the permission grants
 scripts/fetch-model.sh
+scripts/fetch-model.sh silero  # voice detector (#33)
 swift test
 scripts/bundle.sh
 scripts/check-no-network.sh

@@ -180,6 +180,20 @@ final class ConfigLoadTests: XCTestCase {
     }
 }
 
+extension ConfigLoadTests {
+    func testVoiceThreshold() {
+        XCTAssertEqual(Config.defaults.voiceThreshold, 0.5)
+        XCTAssertEqual(ok(#"{"version":1,"voiceThreshold":0.3}"#).voiceThreshold, 0.3)
+        XCTAssertEqual(ok(#"{"version":1,"voiceThreshold":0}"#).voiceThreshold, 0, "0 turns the detector off")
+        XCTAssertEqual(ok(#"{"version":1,"voiceThreshold":1}"#).voiceThreshold, 1)
+        for bad in ["1.5", "-0.1", "true", "\"0.5\"", "null"] {
+            XCTAssertThrowsError(try ConfigLoader.load(#"{"version":1,"voiceThreshold":"# + bad + "}").get(), bad)
+        }
+        // The default file round-trips with the key in it.
+        XCTAssertEqual(ok(ConfigLoader.defaultFileText()).voiceThreshold, 0.5)
+    }
+}
+
 final class ConfigGrammarTests: XCTestCase {
     let running = ["Finder", "Brave Browser", "Signal", "Hermes", "Obsidian", "cmux", "Terminal"]
 
@@ -330,7 +344,7 @@ final class ConfigSchemaTests: XCTestCase {
             .appendingPathComponent("schema/config.schema.json")
         let schema = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
         let props = try XCTUnwrap(schema["properties"] as? [String: Any])
-        XCTAssertEqual(Set(props.keys), ["version", "note", "hotkeys", "verbs", "phrases", "bareAppNames", "apps", "commands", "vocabulary", "historyLimit"])
+        XCTAssertEqual(Set(props.keys), ["version", "note", "hotkeys", "verbs", "phrases", "bareAppNames", "apps", "commands", "vocabulary", "historyLimit", "voiceThreshold"])
         let verbs = try XCTUnwrap((props["verbs"] as? [String: Any])?["properties"] as? [String: Any])
         XCTAssertEqual(Set(verbs.keys).subtracting(["note"]), Set(Config.Verb.allCases.map(\.rawValue)))
         let phrases = try XCTUnwrap((props["phrases"] as? [String: Any])?["properties"] as? [String: Any])
