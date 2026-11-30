@@ -51,7 +51,7 @@
           </li>
           <li class="card" data-state="done">
             <p class="cap"><i class="mark"></i>DONE <span>Brave · 0.18 s</span></p>
-            <p class="line you"><b>YOU</b><span>Next. Next.</span></p>
+            <p class="line you"><b>YOU</b><span>Next two.</span></p>
             <p class="line zsq"><b>ZSQ</b><span>moved focus 2 of 2</span></p>
           </li>
           <li class="card" data-state="done">
@@ -123,7 +123,7 @@
       <li><h3>No network code</h3><p>A test scans every Swift source for networking APIs, and <code>scripts/check-no-network.sh</code> checks the built app and the whisper framework for networking symbols.</p></li>
       <li><h3>Transcribed on this Mac</h3><p>whisper.cpp runs locally with a model you download once. A voice detector, also local, drops typing, breathing and fan noise before whisper ever sees it.</p></li>
       <li><h3>Mic only while you hold the key</h3><p>The microphone runs while one of the two keys is held, or until you stop a press-to-start recording.</p></li>
-      <li><h3>Your history stays put</h3><p>Recent transcripts are kept in a file only you can read, on this Mac. Set the limit to zero and there’s no file at all.</p></li>
+      <li><h3>Your history stays put</h3><p>Recent transcripts are kept on this Mac in a file only you can read. Set the limit to zero and that file is deleted; the local action log then keeps only what happened, not what you said. Older log lines aren’t rewritten: <a href="https://github.com/sbddesign/zipsqueal#history">how to remove them</a>.</p></li>
     </ul>
     <p class="note">Building is the only time the network is used: Swift downloads a pinned whisper.cpp release, and a script fetches the models. Every download is checked against a pinned sha256.</p>
   </section>
