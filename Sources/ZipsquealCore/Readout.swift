@@ -80,15 +80,20 @@ public enum Readout {
     /// The readout line for a finished utterance. Skipped audio and filtered
     /// transcripts never show their text: whisper invents phantom URLs and
     /// credits from noise, and those are not something the user said.
-    public static func render(_ r: ActionRecord) -> (text: String, state: ReadoutState) {
+    /// `voiceThreshold` is shown beside the detector's score when a
+    /// recording is rejected as no speech.
+    public static func render(_ r: ActionRecord, voiceThreshold: Double? = nil) -> (text: String, state: ReadoutState) {
         if r.result.hasPrefix("skipped: cancelled") {
             return ("Cancelled: recording discarded", .refused)
         }
         // A recording the voice detector rejected: say so, with the score,
         // so quiet speech that was wrongly dropped is visible (#33).
         if r.result.hasPrefix("skipped: audio noSpeech") {
-            let score = r.voiceScore.map { String(format: " (voice %.2f)", $0) } ?? ""
-            return ("No speech heard\(score). Nothing done.", .info)
+            // #36: nothing was done on purpose, so it reads as NOTHING DONE
+            // (open square), with the numbers on the detail line.
+            let parts = [r.voiceScore.map { String(format: "voice %.2f", $0) },
+                         voiceThreshold.map { String(format: "threshold %.2g", $0) }].compactMap { $0 }
+            return (parts.isEmpty ? "No speech heard" : "No speech heard\n" + parts.joined(separator: " · "), .refused)
         }
         if r.result.hasPrefix("skipped") || r.command == "empty" {
             return ("(ignored noise)", .info)

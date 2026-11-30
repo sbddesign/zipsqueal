@@ -777,7 +777,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                 // History off means no transcript text is stored anywhere.
                 self.log.write(self.history.limit == 0 ? r.redactedForLog() : r)
                 if let e = HistoryEntry.from(r, mode: mode.rawValue) { self.history.append(e) }
-                let out = Readout.render(r)
+                let out = Readout.render(r, voiceThreshold: cfg.voiceThreshold)
                 self.panel.show(out.text, state: out.state)
             }
         }

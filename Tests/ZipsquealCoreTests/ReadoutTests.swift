@@ -38,11 +38,14 @@ final class ReadoutTests: XCTestCase {
         // #33: wrongly dropped quiet speech must be visible, the phantom text must not.
         var r = rec("you", "empty", "skipped: audio noSpeech")
         r.voiceScore = 0.12
-        let out = Readout.render(r)
-        XCTAssertEqual(out.text, "No speech heard (voice 0.12). Nothing done.")
+        let out = Readout.render(r, voiceThreshold: 0.5)
+        XCTAssertEqual(out.text, "No speech heard\nvoice 0.12 · threshold 0.5")
+        XCTAssertEqual(out.state, .refused, "#36: nothing done on purpose")
+        XCTAssertNil(Readout.spoken(Readout.split(out.text).headline), "not tagged YOU: it isn't a transcript")
         XCTAssertFalse(out.text.contains("you"))
+        XCTAssertEqual(Readout.render(r).text, "No speech heard\nvoice 0.12")
         r.voiceScore = nil
-        XCTAssertEqual(Readout.render(r).text, "No speech heard. Nothing done.")
+        XCTAssertEqual(Readout.render(r).text, "No speech heard")
     }
 
     func testVoiceCancelShowsCancelled() {
