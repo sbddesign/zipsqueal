@@ -28,7 +28,8 @@ out=$("$script"); echo "$out" | grep -q "resuming" || fail "did not resume"
 [ "$(count_ids)" = 1 ] || fail "expected 1 identity, got $(count_ids)"
 [ -s "$ZSQ_SIGNING_DIR/identity" ] || fail "no identity file"
 security list-keychains -d user | grep -qF "$kc" || fail "keychain not in search list"
-[ "$(security list-keychains -d user | grep -c zipsqueal-signing)" = 1 ] || fail "search list entry duplicated"
+# Count only this scratch keychain: a real identity may also be listed.
+[ "$(security list-keychains -d user | grep -cF "\"$kc\"")" = 1 ] || fail "search list entry duplicated"
 
 echo "2. interrupted after import (identity in keychain, no identity file)"
 rm "$ZSQ_SIGNING_DIR/identity"
@@ -49,5 +50,5 @@ echo "5. --remove"
 "$script" --remove >/dev/null
 [ ! -f "$kc" ] || fail "keychain still there"
 if security list-keychains -d user | grep -qF "$kc"; then fail "still in search list"; fi
-[ "$(security list-keychains -d user | grep -c zipsqueal-signing || true)" = 0 ] || fail "duplicate search-list entries"
+[ "$(security list-keychains -d user | grep -cF "\"$kc\"" || true)" = 0 ] || fail "duplicate search-list entries"
 echo "all signing-identity checks passed"
