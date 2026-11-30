@@ -4,6 +4,7 @@
 # terminal you launched it from.
 set -eu
 cd "$(dirname "$0")/.."
+. scripts/lib-plist.sh
 
 config="${1:-release}"
 swift build -c "$config"
@@ -29,28 +30,7 @@ build="$(git rev-list --count HEAD 2>/dev/null || echo 0)"
 cp -R "$bin/whisper.framework" "$app/Contents/Frameworks/"
 install_name_tool -add_rpath "@executable_path/../Frameworks" "$app/Contents/MacOS/zipsqueal" 2>/dev/null || true
 
-cat > "$app/Contents/Info.plist" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>CFBundleIdentifier</key><string>me.delor.zipsqueal</string>
-  <key>CFBundleName</key><string>Zipsqueal</string>
-  <key>CFBundleExecutable</key><string>zipsqueal</string>
-  <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>$version</string>
-  <key>CFBundleVersion</key><string>$build</string>
-  <key>ZSQGitDescription</key><string>$gitdesc</string>
-  <key>CFBundleIconFile</key><string>AppIcon</string>
-  <key>NSHumanReadableCopyright</key><string>Copyright © 2026 Stephen DeLorme. MIT License.</string>
-  <key>ZSQRepositoryURL</key><string>https://github.com/sbddesign/zipsqueal</string>
-  <key>LSMinimumSystemVersion</key><string>14.0</string>
-  <key>LSUIElement</key><true/>
-  <key>NSMicrophoneUsageDescription</key>
-  <string>Zipsqueal listens only while you hold the push-to-talk key, and transcribes on this Mac.</string>
-</dict>
-</plist>
-PLIST
+write_info_plist "$app/Contents/Info.plist" "$version" "$build" "$gitdesc"
 
 # Signing. macOS ties the Accessibility and Microphone grants to the
 # app's designated requirement. With the local identity from
