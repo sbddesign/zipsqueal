@@ -278,6 +278,30 @@ public enum AudioGate {
         public init(maxProb: Float) { self.maxProb = maxProb }
     }
 
+    /// What `screen` decided, and the text when whisper ran.
+    public struct Screened: Equatable, Sendable {
+        public var verdict: Verdict
+        /// Nil when the detector didn't run (volume rejected it first, no
+        /// detector, threshold 0) or failed.
+        public var voice: VoiceScore?
+        /// Nil unless the audio was accepted: rejected audio never reaches
+        /// whisper, so noise can't become an invented transcript (#35 review).
+        public var text: String?
+    }
+
+    /// The push-to-talk pipeline (#33): the volume check, then the voice
+    /// detector only on audio that passed it, then whisper only on audio
+    /// both accepted. `score` and `transcribe` run at most once each.
+    public static func screen(_ samples: [Float], sampleRate: Double, threshold: Double,
+                              score: (() -> VoiceScore?)?, transcribe: () -> String) -> Screened {
+        let energy = check(samples, sampleRate: sampleRate)
+        guard energy == .speech else { return Screened(verdict: energy, voice: nil, text: nil) }
+        let voice = threshold > 0 ? score?() : nil
+        let verdict = check(samples, sampleRate: sampleRate, voice: voice, threshold: threshold)
+        guard verdict == .speech else { return Screened(verdict: verdict, voice: voice, text: nil) }
+        return Screened(verdict: .speech, voice: voice, text: transcribe())
+    }
+
     /// The energy checks, then the voice detector. `voice` nil means no
     /// detector (model missing, or `voiceThreshold` 0): energy decides alone.
     public static func check(_ samples: [Float], sampleRate: Double, voice: VoiceScore?, threshold: Double) -> Verdict {

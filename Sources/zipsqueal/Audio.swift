@@ -40,10 +40,15 @@ final class Recorder: @unchecked Sendable {
         try engine.start()
     }
 
-    /// Samples recorded so far from index `from`, without stopping (for
-    /// `vad-calibrate`, which scores the mic second by second).
-    func peek(from: Int) -> [Float] {
-        lock.withLock { from < samples.count ? Array(samples[from...]) : [] }
+    /// Everything recorded since the last drain, removed from the recorder
+    /// (for `vad-calibrate`, which scores the mic second by second and must
+    /// not keep ten minutes of audio).
+    func drain() -> [Float] {
+        lock.withLock {
+            let out = samples
+            samples.removeAll(keepingCapacity: true)
+            return out
+        }
     }
 
     /// Stops and returns everything recorded since `start`.

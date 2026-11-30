@@ -52,4 +52,40 @@ final class AudioGateTests: XCTestCase {
         XCTAssertEqual(AudioGate.check(tone(0.1, amplitude: 0.3), sampleRate: rate, voice: speech, threshold: 0.5), .tooShort)
         XCTAssertEqual(AudioGate.check([Float](repeating: 0, count: 16_000), sampleRate: rate, voice: speech, threshold: 0.5), .tooQuiet)
     }
+
+    // #35 review: rejected audio never reaches whisper; the detector runs
+    // only on audio the volume check passed.
+    func testScreenCallsWhisperOnlyForAcceptedAudio() {
+        func run(_ samples: [Float], voice: Float?, threshold: Double = 0.5) -> (AudioGate.Screened, scores: Int, whisper: Int) {
+            var scores = 0, whisper = 0
+            let out = AudioGate.screen(samples, sampleRate: rate, threshold: threshold,
+                                       score: voice.map { v in { scores += 1; return AudioGate.VoiceScore(maxProb: v) } },
+                                       transcribe: { whisper += 1; return "next" })
+            return (out, scores, whisper)
+        }
+        let loud = tone(1.0, amplitude: 0.05)
+
+        let speech = run(loud, voice: 0.99)
+        XCTAssertEqual(speech.0, .init(verdict: .speech, voice: .init(maxProb: 0.99), text: "next"))
+        XCTAssertEqual([speech.scores, speech.whisper], [1, 1])
+
+        let typing = run(loud, voice: 0.03)
+        XCTAssertEqual(typing.0, .init(verdict: .noSpeech, voice: .init(maxProb: 0.03), text: nil), "reason and score kept")
+        XCTAssertEqual([typing.scores, typing.whisper], [1, 0])
+
+        let quiet = run([Float](repeating: 0, count: 16_000), voice: 0.99)
+        XCTAssertEqual(quiet.0.verdict, .tooQuiet)
+        XCTAssertEqual([quiet.scores, quiet.whisper], [0, 0], "volume rejects before the detector or whisper")
+
+        let short = run(tone(0.1, amplitude: 0.3), voice: 0.99)
+        XCTAssertEqual(short.0.verdict, .tooShort)
+        XCTAssertEqual([short.scores, short.whisper], [0, 0])
+
+        // No detector, or threshold 0: volume alone, whisper once, detector never.
+        let none = run(loud, voice: nil)
+        XCTAssertEqual([none.scores, none.whisper], [0, 1])
+        let off = run(loud, voice: 0.03, threshold: 0)
+        XCTAssertEqual(off.0.verdict, .speech)
+        XCTAssertEqual([off.scores, off.whisper], [0, 1])
+    }
 }

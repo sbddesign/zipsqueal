@@ -719,19 +719,24 @@ final class AppController: NSObject, NSApplicationDelegate {
         let grammar = CommandGrammar(config: cfg, prompt: prompt)
         let detector = cfg.voiceThreshold > 0 ? voiceDetector : nil
         work.async {
-            let tVoice = DispatchTime.now()
-            let voice = detector?.score(samples)
-            let voiceMs = detector == nil ? nil : ms(since: tVoice)
-            // Still transcribed when the detector says no speech: the log
-            // keeps the text, so a wrongly dropped quiet phrase can be seen.
-            let text = transcriber.transcribe(samples, prompt: prompt)
+            // A tap shorter than this is padded to 1 s of silence, and whisper
+            // then tends to invent "Thank you." or "you"; typing and breath
+            // become "and the next field." Only audio that passes the volume
+            // check and the voice detector reaches whisper (#33).
+            var voiceMs: Double?
+            let screened = AudioGate.screen(
+                samples, sampleRate: Recorder.sampleRate, threshold: cfg.voiceThreshold,
+                score: detector.map { d in {
+                    let t = DispatchTime.now()
+                    defer { voiceMs = ms(since: t) }
+                    return d.score(samples)
+                } },
+                transcribe: { transcriber.transcribe(samples, prompt: prompt) })
+            let gate = screened.verdict, voice = screened.voice
+            let text = screened.text ?? ""
             let tText = ms(since: releasedAt)
             let snap = self.snapshot ?? AXSnapshot.take(app: nil)
             self.snapshot = nil
-            // A tap shorter than this is padded to 1 s of silence, and whisper
-            // then tends to invent "Thank you." or "you". Drop recordings
-            // that are too short or too quiet to hold speech.
-            let gate = AudioGate.check(samples, sampleRate: Recorder.sampleRate, voice: voice, threshold: cfg.voiceThreshold)
             var cmd: Command = gate != .speech ? .empty
                 : mode == .command ? grammar.parse(text, appNames: appNames, frontApp: snap.app?.localizedName)
                 : CommandParser.dictation(text)

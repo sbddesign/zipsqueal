@@ -19,6 +19,7 @@ final class VoiceDetector: @unchecked Sendable {
 
     init(modelPath: String = VoiceDetector.defaultModelPath) throws {
         guard FileManager.default.fileExists(atPath: modelPath) else { throw VoiceDetectorError.noModel(modelPath) }
+        whisper_log_set({ _, _, _ in }, nil) // whisper.cpp logs every layer to stderr otherwise
         var p = whisper_vad_default_context_params()
         p.use_gpu = false // tiny model; the GPU is busy with whisper
         p.n_threads = 2

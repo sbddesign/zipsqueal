@@ -10,30 +10,53 @@ final class CalibrationTests: XCTestCase {
         XCTAssertEqual(Calibration.script(minutes: 0.1).map(\.seconds), [5, 5, 5, 5, 5], "short test runs keep a floor")
     }
 
+    private func sec(_ t: Int, _ phase: String, _ voice: Float, _ rms: Float, threshold: Double = 0.5) -> Calibration.Second {
+        // A 1 s block at that peak RMS, scored through the real gate.
+        let samples = (0..<16_000).map { rms * 1.4142 * sin(Float($0) * 2 * .pi * 220 / 16_000) }
+        return .scored(t: t, phase: phase, samples: samples, sampleRate: 16_000, voice: voice, threshold: threshold)
+    }
+
     func testSummaryAndVerdict() {
         let phases = [Calibration.Phase(name: "commands", instruction: "", speech: true, seconds: 4),
                       Calibration.Phase(name: "typing", instruction: "", speech: false, seconds: 4)]
-        let rows: [Calibration.Second] = [
-            .init(t: 0, phase: "commands", voice: 0.99, peakRMS: 0.009),
-            .init(t: 1, phase: "commands", voice: 0.02, peakRMS: 0.001), // a pause
-            .init(t: 2, phase: "commands", voice: 0.97, peakRMS: 0.008),
-            .init(t: 3, phase: "commands", voice: 0.95, peakRMS: 0.007),
-            .init(t: 4, phase: "typing", voice: 0.03, peakRMS: 0.035),
-            .init(t: 5, phase: "typing", voice: 0.61, peakRMS: 0.040),
-            .init(t: 6, phase: "typing", voice: 0.04, peakRMS: 0.030),
-            .init(t: 7, phase: "typing", voice: 0.02, peakRMS: 0.002),
-        ]
+        let rows = [sec(0, "commands", 0.99, 0.009), sec(1, "commands", 0.02, 0.001), // a pause
+                    sec(2, "commands", 0.97, 0.008), sec(3, "commands", 0.95, 0.007),
+                    sec(4, "typing", 0.03, 0.035), sec(5, "typing", 0.61, 0.040),
+                    sec(6, "typing", 0.04, 0.030), sec(7, "typing", 0.02, 0.002)]
         let s = Calibration.summarize(rows, phases: phases, threshold: 0.5)
         XCTAssertEqual(s[0].passing, 3)
+        XCTAssertEqual(s[0].spoken, 3)
+        XCTAssertEqual(s[0].spokenPassing, 3)
         XCTAssertEqual(s[0].voiceMax, 0.99)
         XCTAssertEqual(s[1].passing, 1)
         XCTAssertEqual(s[1].loudEnough, 3, "typing is loud enough for the volume check")
         let v = Calibration.verdict(s, threshold: 0.5)
-        XCTAssertTrue(v[0].hasPrefix("commands: speech clears 0.5"), v[0])
-        XCTAssertTrue(v[1].contains("1 of 4 s (25%)"), v[1])
-        // A quiet speaker: p90 under the threshold is called out.
-        let quiet = rows.map { var r = $0; if r.phase == "commands" { r.voice = 0.3 }; return r }
-        XCTAssertTrue(Calibration.verdict(Calibration.summarize(quiet, phases: phases, threshold: 0.5), threshold: 0.5)[0].contains("lower voiceThreshold"))
+        XCTAssertTrue(v[0].hasPrefix("commands: all 3 s you spoke in would pass"), v[0])
+        XCTAssertTrue(v[1].contains("1 of 4 s (25%) would pass the gate"), v[1])
+    }
+
+    // #35 review: threshold 0 turns off only the detector; silence still
+    // fails the volume check and must not be reported as passing.
+    func testThresholdZeroStillAppliesTheVolumeCheck() {
+        let phases = [Calibration.Phase(name: "silence", instruction: "", speech: false, seconds: 3)]
+        let rows = (0..<3).map { sec($0, "silence", 0.01, 0, threshold: 0) }
+        XCTAssertTrue(rows.allSatisfy { !$0.passes })
+        let s = Calibration.summarize(rows, phases: phases, threshold: 0)
+        XCTAssertEqual(s[0].passing, 0)
+        XCTAssertEqual(s[0].voiceOnlyPassing, 3, "the voice-only count is separate and labelled")
+        XCTAssertTrue(Calibration.verdict(s, threshold: 0)[0].hasPrefix("silence: no second would pass the gate"))
+    }
+
+    func testQuietSpeechDroppedByTheVolumeCheckIsCalledOut() {
+        let phases = [Calibration.Phase(name: "commands", instruction: "", speech: true, seconds: 3)]
+        // The detector hears speech, but it's under AudioGate.minPeakRMS.
+        let rows = (0..<3).map { sec($0, "commands", 0.98, 0.002) }
+        let s = Calibration.summarize(rows, phases: phases, threshold: 0.5)
+        XCTAssertEqual([s[0].spoken, s[0].spokenPassing], [3, 0])
+        XCTAssertTrue(Calibration.verdict(s, threshold: 0.5)[0].contains("3 of 3 s you spoke in would be dropped"))
+        // And speech the detector barely hears.
+        let faint = (0..<3).map { sec($0, "commands", 0.2, 0.009) }
+        XCTAssertTrue(Calibration.verdict(Calibration.summarize(faint, phases: phases, threshold: 0.5), threshold: 0.5)[0].contains("little speech detected"))
     }
 
     func testEmptyPhasesAreLeftOut() {

@@ -35,11 +35,22 @@ public enum Calibration {
         public var voice: Float
         /// Loudest 100 ms RMS in this second (the existing volume check's measure).
         public var peakRMS: Float
-        public init(t: Int, phase: String, voice: Float, peakRMS: Float) {
+        /// What push-to-talk would do with this second: the production gate
+        /// (volume check, then the voice detector at the threshold).
+        public var passes: Bool
+        public init(t: Int, phase: String, voice: Float, peakRMS: Float, passes: Bool) {
             self.t = t
             self.phase = phase
             self.voice = voice
             self.peakRMS = peakRMS
+            self.passes = passes
+        }
+
+        /// Scores one second through `AudioGate`, the gate push-to-talk uses.
+        public static func scored(t: Int, phase: String, samples: [Float], sampleRate: Double, voice: Float, threshold: Double) -> Second {
+            let rms = AudioGate.peakRMS(samples, sampleRate: sampleRate)
+            let gate = AudioGate.check(samples, sampleRate: sampleRate, voice: .init(maxProb: voice), threshold: threshold)
+            return Second(t: t, phase: phase, voice: voice, peakRMS: (rms * 10000).rounded() / 10000, passes: gate == .speech)
         }
     }
 
@@ -51,8 +62,15 @@ public enum Calibration {
         public var voiceP90: Float
         public var voiceMax: Float
         public var rmsP50: Float
-        /// Seconds scoring at or above the threshold.
+        /// Seconds the production gate would pass (volume and voice).
         public var passing: Int
+        /// Seconds the voice detector alone scored at or above the threshold,
+        /// ignoring the volume check.
+        public var voiceOnlyPassing: Int
+        /// Seconds the detector is confident hold speech (voice >= 0.5), and
+        /// how many of those the gate would pass.
+        public var spoken: Int
+        public var spokenPassing: Int
         /// Seconds that pass the volume check (peak RMS >= AudioGate.minPeakRMS).
         public var loudEnough: Int
     }
@@ -73,7 +91,10 @@ public enum Calibration {
                 name: ph.name, speech: ph.speech, seconds: rows.count,
                 voiceP50: percentile(v, 0.5), voiceP90: percentile(v, 0.9), voiceMax: v.max() ?? 0,
                 rmsP50: percentile(r, 0.5),
-                passing: v.filter { Double($0) >= threshold }.count,
+                passing: rows.filter(\.passes).count,
+                voiceOnlyPassing: v.filter { Double($0) >= threshold }.count,
+                spoken: rows.filter { $0.voice >= 0.5 }.count,
+                spokenPassing: rows.filter { $0.voice >= 0.5 && $0.passes }.count,
                 loudEnough: r.filter { $0 >= AudioGate.minPeakRMS }.count)
         }
     }
@@ -84,15 +105,20 @@ public enum Calibration {
         for p in s {
             let pct = p.seconds == 0 ? 0 : Int((Double(p.passing) / Double(p.seconds) * 100).rounded())
             if p.speech {
-                // Pauses between phrases are seconds without speech, so only the
-                // best seconds matter: the loudest speech must clear the bar.
-                out.append(p.voiceP90 >= Float(threshold)
-                    ? "\(p.name): speech clears \(threshold) (p90 \(fmt(p.voiceP90)))"
-                    : "\(p.name): speech often stays under \(threshold) (p90 \(fmt(p.voiceP90))): lower voiceThreshold or move the mic closer")
+                // Pauses between phrases are seconds without speech, so judge
+                // the seconds the detector is sure you spoke in.
+                let dropped = p.spoken - p.spokenPassing
+                if p.spoken == 0 || p.voiceP90 < 0.5 {
+                    out.append("\(p.name): little speech detected (p90 voice \(fmt(p.voiceP90))): speak as you normally would, or move the mic closer, and run it again")
+                } else if dropped > 0 {
+                    out.append("\(p.name): \(dropped) of \(p.spoken) s you spoke in would be dropped (too quiet for the volume check, or under \(threshold)): lower voiceThreshold or move the mic closer")
+                } else {
+                    out.append("\(p.name): all \(p.spoken) s you spoke in would pass (\(p.passing) of \(p.seconds) s overall; pauses don't)")
+                }
             } else {
                 out.append(p.passing == 0
-                    ? "\(p.name): no second reached \(threshold) (max \(fmt(p.voiceMax)))"
-                    : "\(p.name): \(p.passing) of \(p.seconds) s (\(pct)%) reached \(threshold) (max \(fmt(p.voiceMax))): these would be transcribed")
+                    ? "\(p.name): no second would pass the gate (max voice \(fmt(p.voiceMax)))"
+                    : "\(p.name): \(p.passing) of \(p.seconds) s (\(pct)%) would pass the gate (max voice \(fmt(p.voiceMax))): these would be transcribed")
             }
         }
         return out
