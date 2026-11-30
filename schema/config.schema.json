@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "zipsqueal-config-v1",
+  "title": "zipsqueal config",
+  "description": "~/Library/Application Support/zipsqueal/config.json. Every section is optional; a missing one uses the built-in default. `zipsqueal config check` is the authority: it also checks things a schema can't (hotkey syntax, risky keys, phrase collisions).",
+  "type": "object",
+  "required": ["version"],
+  "additionalProperties": false,
+  "$defs": {
+    "note": { "type": "string", "description": "Free text for people and agents; ignored by zipsqueal." },
+    "phrases": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+    "hotkey": { "type": "string", "description": "Modifiers + one key, e.g. option+space, ctrl+option+d, cmd+shift+f5. At least one modifier." }
+  },
+  "properties": {
+    "version": { "const": 1 },
+    "note": { "$ref": "#/$defs/note" },
+    "hotkeys": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "command": { "$ref": "#/$defs/hotkey" },
+        "dictation": { "$ref": "#/$defs/hotkey" },
+        "note": { "$ref": "#/$defs/note" }
+      }
+    },
+    "verbs": {
+      "type": "object",
+      "description": "Words that start a command. Each list replaces the default for that verb.",
+      "additionalProperties": false,
+      "properties": {
+        "switch": { "$ref": "#/$defs/phrases" },
+        "window": { "$ref": "#/$defs/phrases" },
+        "click": { "$ref": "#/$defs/phrases" },
+        "pick": { "$ref": "#/$defs/phrases" },
+        "type": { "$ref": "#/$defs/phrases" },
+        "note": { "$ref": "#/$defs/note" }
+      }
+    },
+    "phrases": {
+      "type": "object",
+      "description": "Whole phrases for fixed commands, matched exactly. Each list replaces the default.",
+      "additionalProperties": false,
+      "properties": {
+        "nextField": { "$ref": "#/$defs/phrases" },
+        "previousField": { "$ref": "#/$defs/phrases" },
+        "escape": { "$ref": "#/$defs/phrases" },
+        "unfocus": { "$ref": "#/$defs/phrases" },
+        "showNumbers": { "$ref": "#/$defs/phrases" },
+        "hideNumbers": { "$ref": "#/$defs/phrases" },
+        "note": { "$ref": "#/$defs/note" }
+      }
+    },
+    "bareAppNames": { "type": "boolean", "description": "Saying just a running app's name switches to it." },
+    "apps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "aliases"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "description": "The app's name as macOS shows it." },
+          "aliases": { "$ref": "#/$defs/phrases" },
+          "note": { "$ref": "#/$defs/note" }
+        }
+      }
+    },
+    "commands": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["say"],
+        "additionalProperties": false,
+        "properties": {
+          "say": { "$ref": "#/$defs/phrases" },
+          "keys": { "type": "string", "description": "A key combination, e.g. cmd+t, escape, cmd+shift+]. Sent to the front app only." },
+          "action": {
+            "oneOf": [
+              { "enum": ["escape", "unfocus", "nextField", "previousField", "showNumbers", "hideNumbers"] },
+              {
+                "type": "object",
+                "minProperties": 1,
+                "maxProperties": 1,
+                "additionalProperties": false,
+                "properties": {
+                  "click": { "type": "string", "minLength": 1 },
+                  "switchTo": { "type": "string", "minLength": 1 },
+                  "window": { "type": "string", "minLength": 1 },
+                  "type": { "type": "string", "minLength": 1 }
+                }
+              }
+            ]
+          },
+          "apps": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+          "confirm": { "type": "boolean", "description": "Say it twice within 5 s to run. Required for keys that quit, close or delete." },
+          "note": { "$ref": "#/$defs/note" }
+        },
+        "oneOf": [ { "required": ["keys"] }, { "required": ["action"] } ]
+      }
+    },
+    "vocabulary": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Extra words to bias recognition toward." }
+  }
+}

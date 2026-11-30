@@ -59,12 +59,17 @@ On first launch macOS asks for **Accessibility** and **Microphone**. Grant both.
 
 **Hotkey conflict:** Handy also uses Option+Space by default. Quit Handy or change its key before you start zipsqueal. Otherwise both apps react to the key. The dictation key, Ctrl+Option+D, avoids Handy's keys (Option+Space, Option+Shift+Space) and macOS's input-source keys (Ctrl+Space, Ctrl+Option+Space). To change either key:
 
+set `"hotkeys"` in the config file, or override them for one run:
+
 ```sh
 build/Zipsqueal.app/Contents/MacOS/zipsqueal --hotkey cmd+shift+f5 --dictation-hotkey cmd+shift+f6
-# or permanently:
-defaults write zipsqueal hotkey cmd+shift+f5
-defaults write zipsqueal dictationHotkey cmd+shift+f6
 ```
+
+(The old `defaults write zipsqueal hotkey …` setting is no longer read. Use the config file.)
+
+## Config file
+
+`~/Library/Application Support/zipsqueal/config.json` holds your keys, how you phrase commands ("go to", "open", "take me to"…), spoken names for your apps ("seamux" → cmux), your own commands (say "new tab" → cmd+t in Brave), and extra vocabulary. It's written with the defaults on first launch, and edits apply right away. `zipsqueal config check` validates it and reports a line:column for each problem, so your AI agent can maintain it safely. See [docs/CONFIG.md](docs/CONFIG.md), which includes a section for your agent.
 
 ## Other commands
 
@@ -73,7 +78,8 @@ Z=build/Zipsqueal.app/Contents/MacOS/zipsqueal
 $Z axdump                 # Markdown dump of each test app's AX tree, before/after the Electron flag
 $Z axdump --app Signal    # one app, by name or bundle ID
 $Z transcribe clip.wav    # transcribe a file and time it (no mic, no AX)
-$Z parse "click send"     # how a transcript parses
+$Z parse "click send"     # how a transcript parses (with your config)
+$Z config check           # validate the config file
 scripts/summarize-log.py  # per-app, per-command success and latency from the action log
 ```
 

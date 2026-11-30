@@ -1,0 +1,454 @@
+import Foundation
+
+/// The user's config file (`~/Library/Application Support/zipsqueal/config.json`),
+/// validated and merged with the built-in defaults. Every section is
+/// optional; a missing one means "use the defaults", which are exactly the
+/// behaviour without a file. See docs/CONFIG.md and schema/config.schema.json.
+public struct Config: Sendable {
+    public static let version = 1
+
+    public var commandHotkey: HotkeySpec
+    public var dictationHotkey: HotkeySpec
+    /// Verb phrases (normalized words) per verb, longest first when matched.
+    public var verbs: [Verb: [[String]]]
+    /// Exact phrases (normalized words) per fixed command.
+    public var phrases: [Phrase: [[String]]]
+    public var bareAppNames: Bool
+    public var apps: [AppAlias]
+    public var commands: [Macro]
+    public var vocabulary: [String]
+
+    public enum Verb: String, CaseIterable, Sendable {
+        case `switch`, window, click, pick, type
+    }
+
+    public enum Phrase: String, CaseIterable, Sendable {
+        case nextField, previousField, escape, unfocus, showNumbers, hideNumbers
+
+        public var command: Command {
+            switch self {
+            case .nextField: .nextField
+            case .previousField: .previousField
+            case .escape: .escape
+            case .unfocus: .unfocus
+            case .showNumbers: .showNumbers
+            case .hideNumbers: .hideNumbers
+            }
+        }
+    }
+
+    public struct AppAlias: Equatable, Sendable {
+        /// The app's name as macOS shows it ("cmux", "Brave Browser").
+        public var name: String
+        /// Spoken forms, normalized ("seamux", "see mux").
+        public var aliases: [[String]]
+    }
+
+    public struct Macro: Equatable, Sendable {
+        /// Spoken phrases, normalized; matched exactly.
+        public var say: [[String]]
+        public var run: Run
+        /// Front apps this macro applies to (case-insensitive names); nil = any.
+        public var apps: [String]?
+        /// Must be said twice within `Config.confirmSeconds`.
+        public var confirm: Bool
+
+        public enum Run: Equatable, Sendable {
+            case keys(HotkeySpec)
+            case action(Command)
+        }
+
+        /// First phrase, for the readout.
+        public var displayName: String { say.first?.joined(separator: " ") ?? "?" }
+    }
+
+    public static let confirmSeconds = 5.0
+
+    /// The built-in behaviour.
+    public static let defaults = Config(
+        commandHotkey: .default,
+        dictationHotkey: .defaultDictation,
+        verbs: [
+            .switch: [["switch", "to"], ["go", "to"], ["open"], ["focus"]],
+            .window: [["window"]],
+            .click: [["click", "on"], ["click"], ["press"]],
+            .pick: [["pick"], ["number"]],
+            .type: [["type"]],
+        ],
+        phrases: [
+            .nextField: [["next", "field"]],
+            .previousField: [["previous", "field"], ["prev", "field"], ["last", "field"]],
+            .escape: [["escape"], ["press", "escape"], ["cancel"]],
+            .unfocus: [["unfocus"], ["defocus"], ["blur"]],
+            .showNumbers: [["show", "numbers"], ["numbers"], ["show", "hints"], ["hints"]],
+            .hideNumbers: [["hide", "numbers"], ["hide", "hints"], ["close", "numbers"], ["no", "numbers"]],
+        ],
+        bareAppNames: true,
+        apps: [],
+        commands: [],
+        vocabulary: []
+    )
+}
+
+/// One problem found in a config file. `position` is nil only for errors
+/// that have no place in the text (the file is empty, say).
+public struct ConfigIssue: Equatable, Sendable, CustomStringConvertible {
+    public let path: String
+    public let message: String
+    public let position: JSONLocator.Position?
+
+    public init(path: String, message: String, position: JSONLocator.Position?) {
+        self.path = path
+        self.message = message
+        self.position = position
+    }
+
+    public var description: String {
+        let at = position.map { "\($0.line):\($0.column) " } ?? ""
+        return "\(at)\(path.isEmpty ? "(top level)" : path): \(message)"
+    }
+}
+
+/// Every problem in a config file, in file order.
+public struct ConfigIssues: Error, Equatable, Sendable, CustomStringConvertible {
+    public let issues: [ConfigIssue]
+    public init(issues: [ConfigIssue]) { self.issues = issues }
+    public var description: String { issues.map(\.description).joined(separator: "\n") }
+}
+
+public enum ConfigLoader {
+    /// Parses and validates `text`. Returns the merged config, or every
+    /// problem found (not just the first), so one `config check` run shows
+    /// all of them.
+    public static func load(_ text: String) -> Result<Config, ConfigIssues> {
+        let data = Data(text.utf8)
+        let root: Any
+        do {
+            root = try JSONSerialization.jsonObject(with: data)
+        } catch {
+            return .failure(ConfigIssues(issues: [syntaxIssue(error, text)]))
+        }
+        let loc = JSONLocator(text)
+        var v = Validator(loc: loc)
+        let config = v.build(root)
+        let sorted = v.issues.enumerated().sorted { a, b in
+            switch (a.element.position, b.element.position) {
+            case let (pa?, pb?) where pa != pb: return (pa.line, pa.column) < (pb.line, pb.column)
+            default: return a.offset < b.offset
+            }
+        }.map(\.element)
+        return sorted.isEmpty ? .success(config) : .failure(ConfigIssues(issues: sorted))
+    }
+
+    private static func syntaxIssue(_ error: Error, _ text: String) -> ConfigIssue {
+        let ns = error as NSError
+        let message = (ns.userInfo["NSDebugDescription"] as? String) ?? ns.localizedDescription
+        if let idx = ns.userInfo["NSJSONSerializationErrorIndex"] as? Int {
+            // The index counts UTF-16 units; convert to a UTF-8 offset.
+            let utf16 = Array(text.utf16)
+            let prefix = String(decoding: utf16.prefix(min(idx, utf16.count)), as: UTF16.self)
+            let pos = JSONLocator(text).position(ofOffset: prefix.utf8.count)
+            return ConfigIssue(path: "", message: "not valid JSON: \(message)", position: pos)
+        }
+        return ConfigIssue(path: "", message: "not valid JSON: \(message)", position: nil)
+    }
+
+    /// The file written by `zipsqueal config init`: every default, spelled
+    /// out, so an agent sees what can be changed.
+    public static func defaultFileText() -> String {
+        func phraseList(_ p: [[String]]) -> String {
+            "[" + p.map { "\"\($0.joined(separator: " "))\"" }.joined(separator: ", ") + "]"
+        }
+        let d = Config.defaults
+        let verbs = Config.Verb.allCases.map { "    \"\($0.rawValue)\": \(phraseList(d.verbs[$0]!))" }.joined(separator: ",\n")
+        let phrases = Config.Phrase.allCases.map { "    \"\($0.rawValue)\": \(phraseList(d.phrases[$0]!))" }.joined(separator: ",\n")
+        return """
+        {
+          "version": 1,
+          "note": "zipsqueal config. Every section is optional; delete one to get the built-in default. Docs: docs/CONFIG.md. Check edits with: zipsqueal config check",
+          "hotkeys": { "command": "\(d.commandHotkey)", "dictation": "\(d.dictationHotkey)" },
+          "verbs": {
+        \(verbs)
+          },
+          "phrases": {
+        \(phrases)
+          },
+          "bareAppNames": true,
+          "apps": [
+            { "name": "cmux", "aliases": ["seamux", "see mux"], "note": "example: spoken names for an app" }
+          ],
+          "commands": [
+            { "say": ["new tab"], "keys": "cmd+t", "apps": ["Brave Browser"], "note": "example: a key macro for one app" },
+            { "say": ["close tab"], "keys": "cmd+w", "confirm": true, "note": "risky keys need confirm: say it twice within 5 s" },
+            { "say": ["go back"], "action": { "click": "Back" } }
+          ],
+          "vocabulary": []
+        }
+
+        """
+    }
+}
+
+/// Walks the parsed JSON, collecting issues with their positions.
+private struct Validator {
+    let loc: JSONLocator
+    var issues: [ConfigIssue] = []
+    /// Verb lists the file sets (the rest are built-in defaults). Only verbs
+    /// the user added are checked for phrase clashes.
+    var userVerbs: Set<Config.Verb> = []
+
+    mutating func issue(_ path: String, _ message: String) {
+        issues.append(ConfigIssue(path: path, message: message, position: loc.position(of: path)))
+    }
+
+    /// Keys an object may have; "note" is allowed everywhere.
+    mutating func checkKeys(_ obj: [String: Any], _ allowed: Set<String>, _ path: String) {
+        for key in obj.keys.sorted() where key != "note" && !allowed.contains(key) {
+            let p = path.isEmpty ? key : "\(path).\(key)"
+            issue(p, "unknown key \"\(key)\" (allowed: \(allowed.sorted().joined(separator: ", ")), note)")
+        }
+        if let n = obj["note"], !(n is String) { issue(path.isEmpty ? "note" : "\(path).note", "must be a string") }
+    }
+
+    mutating func phraseList(_ any: Any?, _ path: String) -> [[String]]? {
+        guard let arr = any as? [Any], !arr.isEmpty else {
+            issue(path, "must be a non-empty list of phrases")
+            return nil
+        }
+        var out: [[String]] = []
+        for (i, el) in arr.enumerated() {
+            guard let s = el as? String else { issue("\(path)[\(i)]", "must be a string"); continue }
+            let w = Normalize.words(s)
+            if w.isEmpty { issue("\(path)[\(i)]", "has no words") } else { out.append(w) }
+        }
+        return out
+    }
+
+    mutating func build(_ root: Any) -> Config {
+        var c = Config.defaults
+        guard let obj = root as? [String: Any] else {
+            issue("", "the file must be one JSON object { … }")
+            return c
+        }
+        checkKeys(obj, ["version", "hotkeys", "verbs", "phrases", "bareAppNames", "apps", "commands", "vocabulary"], "")
+
+        if let v = obj["version"] {
+            let isBool = CFGetTypeID(v as CFTypeRef) == CFBooleanGetTypeID()
+            if isBool || (v as? Int) != Config.version { issue("version", "must be \(Config.version)") }
+        } else {
+            issue("", "missing \"version\": \(Config.version)")
+        }
+
+        if let h = obj["hotkeys"] {
+            if let h = h as? [String: Any] {
+                checkKeys(h, ["command", "dictation"], "hotkeys")
+                for (key, keyPath) in [("command", \Config.commandHotkey), ("dictation", \Config.dictationHotkey)] {
+                    guard let raw = h[key] else { continue }
+                    guard let s = raw as? String else { issue("hotkeys.\(key)", "must be a string like \"option+space\""); continue }
+                    do { c[keyPath: keyPath] = try HotkeySpec.parse(s) } catch {
+                        issue("hotkeys.\(key)", "\"\(s)\" is not a hotkey (\(error)); it needs a modifier and one key")
+                    }
+                }
+                if c.commandHotkey.keyCode == c.dictationHotkey.keyCode, c.commandHotkey.modifiers == c.dictationHotkey.modifiers {
+                    issue("hotkeys", "command and dictation keys are the same")
+                }
+            } else { issue("hotkeys", "must be an object") }
+        }
+
+        if let v = obj["verbs"] {
+            if let v = v as? [String: Any] {
+                checkKeys(v, Set(Config.Verb.allCases.map(\.rawValue)), "verbs")
+                for verb in Config.Verb.allCases {
+                    guard v[verb.rawValue] != nil else { continue }
+                    if let list = phraseList(v[verb.rawValue], "verbs.\(verb.rawValue)") {
+                        c.verbs[verb] = list
+                        userVerbs.insert(verb)
+                    }
+                }
+            } else { issue("verbs", "must be an object") }
+        }
+
+        if let p = obj["phrases"] {
+            if let p = p as? [String: Any] {
+                checkKeys(p, Set(Config.Phrase.allCases.map(\.rawValue)), "phrases")
+                for ph in Config.Phrase.allCases {
+                    guard p[ph.rawValue] != nil else { continue }
+                    if let list = phraseList(p[ph.rawValue], "phrases.\(ph.rawValue)") { c.phrases[ph] = list }
+                }
+            } else { issue("phrases", "must be an object") }
+        }
+
+        if let b = obj["bareAppNames"] {
+            if let b = b as? Bool, CFGetTypeID(b as CFTypeRef) == CFBooleanGetTypeID() { c.bareAppNames = b } else {
+                issue("bareAppNames", "must be true or false")
+            }
+        }
+
+        if let a = obj["apps"] {
+            if let a = a as? [Any] {
+                c.apps = []
+                for (i, el) in a.enumerated() {
+                    let p = "apps[\(i)]"
+                    guard let e = el as? [String: Any] else { issue(p, "must be an object { \"name\": …, \"aliases\": [ … ] }"); continue }
+                    checkKeys(e, ["name", "aliases"], p)
+                    guard let name = e["name"] as? String, !name.trimmingCharacters(in: .whitespaces).isEmpty else {
+                        issue("\(p).name", "must be the app's name, e.g. \"Brave Browser\"")
+                        continue
+                    }
+                    let aliases = phraseList(e["aliases"], "\(p).aliases") ?? []
+                    c.apps.append(Config.AppAlias(name: name, aliases: aliases))
+                }
+            } else { issue("apps", "must be a list") }
+        }
+
+        if let m = obj["commands"] {
+            if let m = m as? [Any] {
+                c.commands = []
+                for (i, el) in m.enumerated() {
+                    if let macro = buildMacro(el, "commands[\(i)]") { c.commands.append(macro) }
+                }
+            } else { issue("commands", "must be a list") }
+        }
+
+        if let voc = obj["vocabulary"] {
+            if let voc = voc as? [Any] {
+                c.vocabulary = []
+                for (i, el) in voc.enumerated() {
+                    if let s = el as? String, !Normalize.words(s).isEmpty { c.vocabulary.append(s) } else {
+                        issue("vocabulary[\(i)]", "must be a word or name")
+                    }
+                }
+            } else { issue("vocabulary", "must be a list of words") }
+        }
+
+        checkCollisions(c)
+        return c
+    }
+
+    mutating func buildMacro(_ el: Any, _ p: String) -> Config.Macro? {
+        guard let e = el as? [String: Any] else { issue(p, "must be an object"); return nil }
+        checkKeys(e, ["say", "keys", "action", "apps", "confirm"], p)
+        let say = phraseList(e["say"], "\(p).say")
+        var confirm = false
+        if let cf = e["confirm"] {
+            if let b = cf as? Bool, CFGetTypeID(cf as CFTypeRef) == CFBooleanGetTypeID() { confirm = b } else {
+                issue("\(p).confirm", "must be true or false")
+            }
+        }
+        var apps: [String]?
+        if let a = e["apps"] {
+            if let a = a as? [String], !a.isEmpty { apps = a } else { issue("\(p).apps", "must be a non-empty list of app names") }
+        }
+        var run: Config.Macro.Run?
+        switch (e["keys"], e["action"]) {
+        case (nil, nil):
+            issue(p, "needs \"keys\" or \"action\"")
+        case (.some, .some):
+            issue(p, "has both \"keys\" and \"action\"; pick one")
+        case let (k?, nil):
+            guard let s = k as? String else { issue("\(p).keys", "must be a string like \"cmd+t\""); break }
+            do {
+                let combo = try HotkeySpec.parseCombo(s)
+                if combo.isRisky && !confirm {
+                    issue("\(p).keys", "\"\(s)\" can quit, close or delete; add \"confirm\": true (say it twice to run)")
+                }
+                run = .keys(combo)
+            } catch { issue("\(p).keys", "\"\(s)\" is not a key combination (\(error))") }
+        case let (nil, a?):
+            if let cmd = parseAction(a, "\(p).action") { run = .action(cmd) }
+        }
+        guard let say, let run, !say.isEmpty else { return nil }
+        return Config.Macro(say: say, run: run, apps: apps, confirm: confirm)
+    }
+
+    /// A built-in action: "escape", or { "click": "Back" }. Never a shell
+    /// command or script: there is no such action.
+    mutating func parseAction(_ a: Any, _ p: String) -> Command? {
+        let noArg: [String: Command] = [
+            "escape": .escape, "unfocus": .unfocus, "nextField": .nextField, "previousField": .previousField,
+            "showNumbers": .showNumbers, "hideNumbers": .hideNumbers,
+        ]
+        let withArg = ["click", "switchTo", "window", "type"]
+        if let s = a as? String {
+            if let c = noArg[s] { return c }
+            issue(p, "unknown action \"\(s)\" (no-argument actions: \(noArg.keys.sorted().joined(separator: ", ")))")
+            return nil
+        }
+        guard let o = a as? [String: Any], o.count == 1, let (k, v) = o.first else {
+            issue(p, "must be an action name, or one of { \"click\" | \"switchTo\" | \"window\" | \"type\": \"…\" }")
+            return nil
+        }
+        guard withArg.contains(k) else {
+            issue("\(p).\(k)", "unknown action \"\(k)\" (allowed: \(withArg.joined(separator: ", ")))")
+            return nil
+        }
+        guard let arg = v as? String, !arg.trimmingCharacters(in: .whitespaces).isEmpty else {
+            issue("\(p).\(k)", "must be a non-empty string")
+            return nil
+        }
+        switch k {
+        case "click": return .click(label: arg)
+        case "switchTo": return .switchTo(app: arg)
+        case "window": return .window(title: arg)
+        default: return .type(text: arg)
+        }
+    }
+
+    /// A spoken phrase must mean one thing, and a verb must not swallow a
+    /// fixed phrase or macro (e.g. a verb "show" would eat "show numbers").
+    mutating func checkCollisions(_ c: Config) {
+        var owner: [[String]: String] = [:]
+        func claim(_ words: [String], _ who: String, _ path: String) {
+            if let prev = owner[words], prev != who {
+                issue(path, "\"\(words.joined(separator: " "))\" is already used by \(prev)")
+            } else { owner[words] = who }
+        }
+        for ph in Config.Phrase.allCases {
+            for (i, w) in (c.phrases[ph] ?? []).enumerated() { claim(w, "phrases.\(ph.rawValue)", "phrases.\(ph.rawValue)[\(i)]") }
+        }
+        for (mi, m) in c.commands.enumerated() {
+            for (i, w) in m.say.enumerated() { claim(w, "commands[\(mi)]", "commands[\(mi)].say[\(i)]") }
+        }
+        var verbOwner: [[String]: String] = [:]
+        for verb in Config.Verb.allCases {
+            for (i, v) in (c.verbs[verb] ?? []).enumerated() {
+                let path = "verbs.\(verb.rawValue)[\(i)]"
+                if let prev = verbOwner[v], prev != verb.rawValue {
+                    issue(path, "\"\(v.joined(separator: " "))\" is already a \(prev) verb")
+                }
+                verbOwner[v] = verb.rawValue
+                // Phrases match first, so a user verb that starts a phrase
+                // quietly loses that phrase's words: a "show" switch verb
+                // could never switch to an app called "Numbers". Built-in
+                // verbs are known not to clash in practice ("press" vs
+                // "press escape").
+                guard userVerbs.contains(verb), Config.defaults.verbs[verb]?.contains(v) != true else { continue }
+                for (words, who) in owner.sorted(by: { $0.value < $1.value }) where words.count > v.count && words.starts(with: v) {
+                    issue(path, "verb \"\(v.joined(separator: " "))\" is the start of \"\(words.joined(separator: " "))\" (\(who)); saying that runs \(who), so pick a verb that isn't the start of a phrase")
+                }
+            }
+        }
+    }
+}
+
+/// Say-it-twice for macros with `"confirm": true`: the first utterance
+/// arms it, the same macro again within `Config.confirmSeconds` runs it.
+/// Anything else in between disarms it.
+public struct ConfirmGate: Sendable {
+    private var pending: (index: Int, at: Double)?
+
+    public init() {}
+
+    /// True when this utterance confirms an armed macro and it should run.
+    public mutating func confirm(_ index: Int, now: Double) -> Bool {
+        if let p = pending, p.index == index, now - p.at <= Config.confirmSeconds {
+            pending = nil
+            return true
+        }
+        pending = (index, now)
+        return false
+    }
+
+    /// Any other utterance cancels a pending confirmation.
+    public mutating func reset() { pending = nil }
+}

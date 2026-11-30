@@ -32,6 +32,29 @@ public struct HotkeySpec: Equatable, Sendable, CustomStringConvertible {
     /// Esc key closes it. Bypasses `parse`, which demands a modifier.
     public static let escapeKey = HotkeySpec(keyCode: 53, modifiers: 0, description: "esc")
 
+    /// A key combination for a config macro ("cmd+t", "escape", "cmd+shift+]").
+    /// Unlike `parse`, a bare key is allowed: a macro sends keys, it doesn't
+    /// listen for them.
+    public static func parseCombo(_ spec: String) throws -> HotkeySpec {
+        do { return try parse(spec) } catch ParseError.noModifier {
+            let t = spec.lowercased().trimmingCharacters(in: .whitespaces)
+            guard let code = keyCodes[t] else { throw ParseError.unknownToken(t) }
+            return HotkeySpec(keyCode: code, modifiers: 0, description: t)
+        }
+    }
+
+    /// Keys a macro may only send with `"confirm": true`: quitting,
+    /// closing, deleting, force-quit, logging out.
+    public var isRisky: Bool {
+        let cmd = modifiers & Self.cmdKey != 0
+        switch keyCode {
+        case 12, 13: return cmd                       // cmd+q, cmd+w (and with shift/option)
+        case 51, 117: return true                     // delete, forward delete, with anything
+        case 53: return cmd && modifiers & Self.optionKey != 0 // cmd+option+esc
+        default: return false
+        }
+    }
+
     /// Requires at least one modifier: a bare key would swallow normal typing.
     public static func parse(_ spec: String) throws -> HotkeySpec {
         var mods: UInt32 = 0
@@ -62,6 +85,10 @@ public struct HotkeySpec: Equatable, Sendable, CustomStringConvertible {
             "f1": 122, "f2": 120, "f3": 99, "f4": 118, "f5": 96, "f6": 97,
             "f7": 98, "f8": 100, "f9": 101, "f10": 109, "f11": 103, "f12": 111,
             "0": 29, "1": 18, "2": 19, "3": 20, "4": 21, "5": 23, "6": 22, "7": 26, "8": 28, "9": 25,
+            "delete": 51, "backspace": 51, "forwarddelete": 117,
+            "left": 123, "right": 124, "down": 125, "up": 126,
+            "home": 115, "end": 119, "pageup": 116, "pagedown": 121,
+            "[": 33, "]": 30, ",": 43, ".": 47, "/": 44, ";": 41, "'": 39, "-": 27, "=": 24, "\\": 42,
         ]
         let letters: [(String, UInt32)] = [
             ("a", 0), ("s", 1), ("d", 2), ("f", 3), ("h", 4), ("g", 5), ("z", 6), ("x", 7),

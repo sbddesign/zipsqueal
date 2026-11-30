@@ -1,0 +1,230 @@
+import XCTest
+@testable import ZipsquealCore
+
+final class ConfigLoadTests: XCTestCase {
+    private func load(_ s: String) -> Result<Config, ConfigIssues> { ConfigLoader.load(s) }
+    private func issues(_ s: String) -> [ConfigIssue] {
+        if case let .failure(e) = load(s) { return e.issues }
+        XCTFail("expected issues")
+        return []
+    }
+    private func ok(_ s: String, file: StaticString = #filePath, line: UInt = #line) -> Config {
+        switch load(s) {
+        case let .success(c): return c
+        case let .failure(e):
+            XCTFail("unexpected issues:\n\(e)", file: file, line: line)
+            return .defaults
+        }
+    }
+
+    func testShippedDefaultFilePasses() {
+        let c = ok(ConfigLoader.defaultFileText())
+        XCTAssertEqual(c.verbs[.switch], Config.defaults.verbs[.switch])
+        XCTAssertEqual(c.phrases[.escape], Config.defaults.phrases[.escape])
+        XCTAssertEqual(c.commandHotkey, .default)
+        XCTAssertEqual(c.commands.count, 3)
+        XCTAssertEqual(c.apps.first?.name, "cmux")
+    }
+
+    func testMinimalFileIsDefaults() {
+        let c = ok(#"{ "version": 1 }"#)
+        XCTAssertEqual(c.verbs[.click], Config.defaults.verbs[.click])
+        XCTAssertTrue(c.commands.isEmpty)
+    }
+
+    func testSyntaxErrorHasLineAndColumn() {
+        // A missing colon. (Foundation tolerates trailing commas, so they
+        // are not a test of syntax errors.)
+        let text = "{\n  \"version\": 1,\n  \"apps\": [ { \"name\" \"cmux\" } ]\n}\n"
+        let i = issues(text)
+        XCTAssertEqual(i.count, 1)
+        XCTAssertTrue(i[0].message.hasPrefix("not valid JSON"))
+        XCTAssertEqual(i[0].position?.line, 3)
+        XCTAssertTrue(i[0].description.hasPrefix("3:"), i[0].description)
+    }
+
+    func testBadFilesAreRejectedNotCrashing() {
+        for bad in ["", "[]", "42", "null", "{", #"{"version": "1"}"#, #"{"version": true}"#, "\u{0}"] {
+            if case .success = load(bad) { XCTFail("accepted \(bad.debugDescription)") }
+        }
+    }
+
+    func testUnknownKeyPointsAtIt() {
+        let text = """
+        {
+          "version": 1,
+          "comands": []
+        }
+        """
+        let i = issues(text)
+        XCTAssertEqual(i.map(\.path), ["comands"])
+        XCTAssertEqual(i[0].position?.description, "3:14")
+        XCTAssertTrue(i[0].description.hasPrefix("3:14 comands: unknown key"))
+    }
+
+    func testRiskyKeysNeedConfirm() {
+        let text = """
+        {
+          "version": 1,
+          "commands": [
+            { "say": ["close tab"], "keys": "cmd+w" },
+            { "say": ["quit it"], "keys": "cmd+q", "confirm": true },
+            { "say": ["wipe"], "keys": "delete" }
+          ]
+        }
+        """
+        let i = issues(text)
+        XCTAssertEqual(i.map(\.path), ["commands[0].keys", "commands[2].keys"])
+        XCTAssertEqual(i[0].position?.line, 4)
+        XCTAssertTrue(i[0].message.contains("confirm"))
+    }
+
+    func testMacroNeedsExactlyOneOfKeysOrAction() {
+        let i = issues(#"{"version":1,"commands":[{"say":["a"]},{"say":["b"],"keys":"cmd+t","action":"escape"}]}"#)
+        XCTAssertEqual(i.map(\.path), ["commands[0]", "commands[1]"])
+    }
+
+    func testNoShellAction() {
+        let i = issues(#"{"version":1,"commands":[{"say":["deploy"],"action":{"shell":"rm -rf ~"}}]}"#)
+        XCTAssertEqual(i.map(\.path), ["commands[0].action.shell"])
+        XCTAssertEqual(issues(#"{"version":1,"commands":[{"say":["x"],"action":"run"}]}"#).map(\.path), ["commands[0].action"])
+    }
+
+    func testVerbThatIsAPrefixOfAPhraseIsRejected() {
+        // A switch verb "show" would swallow "show numbers".
+        let i = issues(#"{"version":1,"verbs":{"switch":["show","go to"]}}"#)
+        XCTAssertEqual(Set(i.map(\.path)), ["verbs.switch[0]"])
+        XCTAssertTrue(i.contains { $0.message.contains("\"show numbers\"") })
+        XCTAssertTrue(i.contains { $0.message.contains("\"show hints\"") })
+        // The built-in "press" (click) vs "press escape" is fine: it's a default.
+        if case .failure = ConfigLoader.load(#"{"version":1,"verbs":{"click":["press","click"]}}"#) {
+            XCTFail("a default verb spelled out must not be rejected")
+        }
+    }
+
+    func testSamePhraseTwiceIsRejected() {
+        let i = issues(#"{"version":1,"commands":[{"say":["escape"],"keys":"cmd+t"},{"say":["new tab"],"keys":"cmd+t"},{"say":["New tab!"],"keys":"cmd+n"}]}"#)
+        XCTAssertEqual(i.map(\.path), ["commands[0].say[0]", "commands[2].say[0]"])
+    }
+
+    func testSameHotkeyTwice() {
+        XCTAssertEqual(issues(#"{"version":1,"hotkeys":{"command":"option+space","dictation":"alt+space"}}"#).map(\.path), ["hotkeys"])
+        XCTAssertEqual(issues(#"{"version":1,"hotkeys":{"command":"space"}}"#).map(\.path), ["hotkeys.command"])
+    }
+
+    func testAllIssuesAreReported() {
+        let i = issues(#"{"version":2,"bareAppNames":"yes","vocabulary":[""],"apps":[{"aliases":["x"]}]}"#)
+        XCTAssertEqual(Set(i.map(\.path)), ["version", "bareAppNames", "vocabulary[0]", "apps[0].name"])
+    }
+
+    func testLocatorPaths() {
+        let text = "{\n \"a\": [ 1, { \"b\": \"x\\\"y\" } ],\n \"c\": true\n}"
+        let l = JSONLocator(text)
+        XCTAssertEqual(l.position(of: "a[1].b")?.description, "2:19")
+        XCTAssertEqual(l.position(of: "c")?.description, "3:7")
+        XCTAssertEqual(l.position(of: "a[1].missing")?.description, "2:12", "falls back to the parent")
+    }
+}
+
+final class ConfigGrammarTests: XCTestCase {
+    let running = ["Finder", "Brave Browser", "Signal", "Hermes", "Obsidian", "cmux", "Terminal"]
+
+    private func grammar(_ json: String, prompt: String? = nil) -> CommandGrammar {
+        let res = ConfigLoader.load(json)
+        guard case let .success(c) = res else { XCTFail("bad config: \(res)"); return CommandGrammar() }
+        return CommandGrammar(config: c, prompt: prompt)
+    }
+
+    func testAliases() {
+        let g = grammar(#"{"version":1,"apps":[{"name":"cmux","aliases":["seamux","see mux"]}]}"#)
+        XCTAssertEqual(g.parse("Seamux.", appNames: running), .switchTo(app: "cmux"))
+        XCTAssertEqual(g.parse("go to see mux", appNames: running), .switchTo(app: "cmux"))
+        // Not running: a bare alias does nothing.
+        XCTAssertEqual(g.parse("Seamux.", appNames: ["Finder"]), .noMatch(text: "Seamux."))
+    }
+
+    func testCustomVerbsReplaceDefaults() {
+        let g = grammar(#"{"version":1,"verbs":{"switch":["take me to"]}}"#)
+        XCTAssertEqual(g.parse("Take me to Signal.", appNames: running), .switchTo(app: "signal"))
+        // "go to" is no longer a switch verb, and "go to signal" isn't an app name.
+        XCTAssertEqual(g.parse("go to Signal", appNames: running), .noMatch(text: "go to Signal"))
+    }
+
+    func testBareAppNamesCanBeTurnedOff() {
+        let g = grammar(#"{"version":1,"bareAppNames":false}"#)
+        XCTAssertEqual(g.parse("Signal.", appNames: running), .noMatch(text: "Signal."))
+    }
+
+    func testPhrasesWinOverVerbPrefixes() {
+        // Built-in: "focus" is a switch verb, "unfocus"/"defocus" are phrases;
+        // "number" is a pick verb, "numbers" shows them.
+        let g = CommandGrammar()
+        XCTAssertEqual(g.parse("unfocus", appNames: running), .unfocus)
+        XCTAssertEqual(g.parse("Defocus.", appNames: running), .unfocus)
+        XCTAssertEqual(g.parse("focus Signal", appNames: running), .switchTo(app: "signal"))
+        XCTAssertEqual(g.parse("numbers"), .showNumbers)
+        XCTAssertEqual(g.parse("show numbers"), .showNumbers)
+        XCTAssertEqual(g.parse("number 7"), .pick(7))
+        // A user phrase that starts like a verb still wins.
+        let u = grammar(#"{"version":1,"phrases":{"escape":["press the escape key"]}}"#)
+        XCTAssertEqual(u.parse("press the escape key"), .escape)
+    }
+
+    func testMacrosAndScope() {
+        let g = grammar(#"{"version":1,"commands":[{"say":["new tab"],"keys":"cmd+t","apps":["Brave Browser"]},{"say":["go back"],"action":{"click":"Back"}}]}"#)
+        XCTAssertEqual(g.parse("New tab.", frontApp: "Brave Browser"), .macro(0))
+        XCTAssertEqual(g.parse("New tab.", frontApp: "brave browser"), .macro(0))
+        XCTAssertEqual(g.parse("New tab.", frontApp: "Signal"), .noMatch(text: "New tab."))
+        XCTAssertEqual(g.parse("go back", frontApp: "Signal"), .macro(1), "a macro beats the go-to verb")
+        XCTAssertEqual(g.config.commands[1].run, .action(.click(label: "Back")))
+    }
+
+    func testPromptEchoIsNoise() {
+        let prompt = vocabularyPrompt(appNames: ["Brave Browser", "Signal"])
+        let g = CommandGrammar(prompt: prompt)
+        // Whisper repeating its prompt from near-silence.
+        XCTAssertEqual(g.parse("Go to, click, next field."), .empty)
+        XCTAssertEqual(g.parse("next field, escape, show numbers"), .empty)
+        XCTAssertEqual(g.parse("Brave Browser, Signal,"), .empty)
+        // Real two-word commands that also appear in the prompt still work.
+        XCTAssertEqual(g.parse("next field"), .nextField)
+        XCTAssertEqual(g.parse("Signal.", appNames: ["Signal"]), .switchTo(app: "signal"))
+        XCTAssertEqual(g.parse("switch to Signal", appNames: ["Signal"]), .switchTo(app: "signal"))
+    }
+}
+
+final class ConfirmGateTests: XCTestCase {
+    func testSayItTwice() {
+        var g = ConfirmGate()
+        XCTAssertFalse(g.confirm(1, now: 0))
+        XCTAssertTrue(g.confirm(1, now: 3))
+        XCTAssertFalse(g.confirm(1, now: 4), "a confirmation is used up")
+    }
+
+    func testTooLateOrDifferent() {
+        var g = ConfirmGate()
+        XCTAssertFalse(g.confirm(1, now: 0))
+        XCTAssertFalse(g.confirm(1, now: 6))
+        XCTAssertTrue(g.confirm(1, now: 7), "the late one re-armed it")
+        XCTAssertFalse(g.confirm(2, now: 8))
+        XCTAssertFalse(g.confirm(1, now: 9), "a different macro disarmed it")
+        g.reset()
+        XCTAssertFalse(g.confirm(1, now: 10))
+    }
+}
+
+final class ConfigSchemaTests: XCTestCase {
+    /// The schema in the repo and the validator must agree on the shape.
+    func testSchemaMatchesValidatorKeys() throws {
+        let url = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("schema/config.schema.json")
+        let schema = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        let props = try XCTUnwrap(schema["properties"] as? [String: Any])
+        XCTAssertEqual(Set(props.keys), ["version", "note", "hotkeys", "verbs", "phrases", "bareAppNames", "apps", "commands", "vocabulary"])
+        let verbs = try XCTUnwrap((props["verbs"] as? [String: Any])?["properties"] as? [String: Any])
+        XCTAssertEqual(Set(verbs.keys).subtracting(["note"]), Set(Config.Verb.allCases.map(\.rawValue)))
+        let phrases = try XCTUnwrap((props["phrases"] as? [String: Any])?["properties"] as? [String: Any])
+        XCTAssertEqual(Set(phrases.keys).subtracting(["note"]), Set(Config.Phrase.allCases.map(\.rawValue)))
+    }
+}
