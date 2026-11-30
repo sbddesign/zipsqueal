@@ -25,16 +25,19 @@ struct AXElement: Equatable, @unchecked Sendable {
 
     /// Like `element`, but keeps the difference between "no value" and a
     /// failed read.
-    func focusRead(_ name: String = kAXFocusedUIElementAttribute) -> FocusRead<AXElement> {
+    /// `pressTime`: an unsupported attribute is unknown, not "nothing
+    /// focused" (see ZipsquealCore `focusRead`).
+    func focusRead(_ name: String = kAXFocusedUIElementAttribute, pressTime: Bool = false) -> FocusRead<AXElement> {
         var v: CFTypeRef?
         let err = AXUIElementCopyAttributeValue(ref, name as CFString, &v)
-        switch err {
-        case .success:
-            guard let v, CFGetTypeID(v) == AXUIElementGetTypeID() else { return .failed("not an element") }
-            return .element(AXElement(ref: v as! AXUIElement))
-        case .noValue, .attributeUnsupported: return .none
-        default: return .failed(err.name)
+        let status: FocusReadStatus = switch err {
+        case .success: .element
+        case .noValue: .noValue
+        case .attributeUnsupported: .attributeUnsupported
+        default: .error(err.name)
         }
+        let el: AXElement? = if let v, CFGetTypeID(v) == AXUIElementGetTypeID() { AXElement(ref: v as! AXUIElement) } else { nil }
+        return ZipsquealCore.focusRead(status, el, pressTime: pressTime)
     }
 
     func element(_ name: String) -> AXElement? {
@@ -50,6 +53,8 @@ struct AXElement: Equatable, @unchecked Sendable {
     }
 
     var role: String { string(kAXRoleAttribute) ?? "?" }
+    /// The role, or nil when it can't be read (where "?" would be a guess).
+    var readableRole: String? { string(kAXRoleAttribute) }
     var subrole: String? { string(kAXSubroleAttribute) }
     var children: [AXElement] { elements(kAXChildrenAttribute) }
 
@@ -97,7 +102,7 @@ struct AXElement: Equatable, @unchecked Sendable {
 
 /// Roles a person edits text in. Web content uses AXTextArea/AXTextField for
 /// inputs and contenteditable; AXComboBox is the URL bar in Chromium.
-let textInputRoles: Set<String> = ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"]
+let textInputRoles: Set<String> = unfocusTextRoles
 
 struct AXNode: @unchecked Sendable {
     let element: AXElement
@@ -134,6 +139,9 @@ struct AXSnapshot: @unchecked Sendable {
     /// something to walk, and may be re-read during the Electron refill).
     /// Commands that send keys check against this one; nil = unknown.
     var windowAtPress: AXElement? = nil
+    /// The press-time focus read, keeping "nothing focused" apart from "the
+    /// read failed" (which `focused` collapses into nil). nil = not recorded.
+    var focusReadAtPress: FocusRead<AXElement>? = nil
 
     var pressables: [AXNode] { nodes.filter { $0.pressable && $0.label != nil } }
 
@@ -221,6 +229,15 @@ enum AXFlags {
         guard let url = app.bundleURL?.appendingPathComponent("Contents/Frameworks"),
               let names = try? FileManager.default.contentsOfDirectory(atPath: url.path) else { return false }
         return names.contains { $0.hasSuffix(" Framework.framework") }
+    }
+
+    /// Apps whose web pages are WebKit: Safari and WKWebView apps (Buzz is
+    /// Tauri). Not Chromium/Electron, and not Firefox (its engine is
+    /// Contents/MacOS/XUL). Only consulted when focus is in an AXWebArea,
+    /// so native apps that also qualify never use it.
+    static func isWebKitFamily(_ app: NSRunningApplication) -> Bool {
+        guard !isChromiumFamily(app), let url = app.bundleURL else { return false }
+        return !FileManager.default.fileExists(atPath: url.appendingPathComponent("Contents/MacOS/XUL").path)
     }
 }
 

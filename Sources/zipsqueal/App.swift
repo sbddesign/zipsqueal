@@ -633,7 +633,10 @@ final class AppController: NSObject, NSApplicationDelegate {
         // where dictation is allowed to go. Synchronous AX reads, bounded by
         // the 1 s messaging timeout.
         let front = Actions.focusedApp()
-        let focusedAtPress = front.flatMap { AXElement.app($0.processIdentifier).element(kAXFocusedUIElementAttribute) }
+        // Three-way: an element, nothing focused, or a failed read (a 1 s
+        // timeout). "unfocus" must not mistake a failed read for "nothing".
+        let focusReadAtPress = front.map { AXElement.app($0.processIdentifier).focusRead(pressTime: true) }
+        let focusedAtPress: AXElement? = if case let .element(e)? = focusReadAtPress { e } else { nil }
         // The window too, read now, never substituted: the tree walk below
         // may fall back to another window or re-sample during the refill.
         let windowAtPress = front.flatMap { AXElement.app($0.processIdentifier).element(kAXFocusedWindowAttribute) }
@@ -675,6 +678,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                 snap.refillMs = ms(since: start)
             }
             snap.windowAtPress = windowAtPress // whatever the walk used, keys check this
+            snap.focusReadAtPress = focusReadAtPress
             self.snapshot = snap
         }
         return true

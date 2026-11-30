@@ -58,6 +58,64 @@ public func focusLeft<E: Equatable>(_ field: E, _ read: FocusRead<E>) -> Bool? {
     }
 }
 
+/// Roles a person types into: "unfocus" only has work to do when focus is
+/// on one of these. Web inputs and contenteditable are AXTextField /
+/// AXTextArea; AXComboBox is Chromium's URL bar.
+public let unfocusTextRoles: Set<String> = ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"]
+
+/// Whether the focused element at key press is one "unfocus" should leave.
+/// Anything else (a button, the page, a list) is already out of the text.
+public func unfocusNeeded(role: String, subrole: String?) -> Bool {
+    unfocusTextRoles.contains(role) || subrole == "AXSearchField"
+}
+
+/// What an AX read of the focused element returned, without AX types.
+public enum FocusReadStatus: Equatable, Sendable {
+    case element
+    case noValue
+    case attributeUnsupported
+    case error(String)
+}
+
+/// Maps an AX focus read. `noValue` is "nothing focused". `attributeUnsupported`
+/// is too for live checks (some apps say it when nothing is focused), but
+/// at key press, where it decides "already unfocused", it's unknown: the
+/// app can't say what has focus (#32 review).
+public func focusRead<E: Equatable>(_ status: FocusReadStatus, _ element: E?, pressTime: Bool = false) -> FocusRead<E> {
+    switch status {
+    case .element: return element.map { .element($0) } ?? .failed("not an element")
+    case .noValue: return .none
+    case .attributeUnsupported: return pressTime ? .failed("attributeUnsupported") : .none
+    case let .error(name): return .failed(name)
+    }
+}
+
+/// Where "unfocus" starts, from the press-time focus read.
+public enum UnfocusStart<E: Equatable>: Equatable {
+    /// Focus is in text: leave it.
+    case leave(E)
+    /// Focus is on something that isn't text: nothing to do.
+    case alreadyOff(E)
+    /// The app reported no focused element: nothing to do.
+    case nothingFocused
+    /// The read failed (or wasn't taken), or the element's role can't be
+    /// read: unknown, so neither act nor claim success.
+    case unknown(String)
+}
+
+/// `roles` gives the element's role (nil = unreadable) and subrole.
+public func unfocusStart<E: Equatable>(_ read: FocusRead<E>?, roles: (E) -> (role: String?, subrole: String?)) -> UnfocusStart<E> {
+    switch read {
+    case nil: return .unknown("focus at key press wasn't recorded")
+    case .none?: return .nothingFocused
+    case let .failed(why)?: return .unknown(why)
+    case let .element(e)?:
+        let r = roles(e)
+        guard let role = r.role else { return .unknown("the focused element's role is unreadable") }
+        return unfocusNeeded(role: role, subrole: r.subrole) ? .leave(e) : .alreadyOff(e)
+    }
+}
+
 /// Before each `unfocus` fallback: is the destination still the one from key
 /// press? The user may have switched apps or windows while transcription
 /// or an earlier fallback ran; a key event must never land elsewhere.

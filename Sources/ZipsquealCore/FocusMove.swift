@@ -7,6 +7,12 @@ import Foundation
 public enum FocusMovePlan: Equatable, Sendable {
     /// Tab / Shift-Tab.
     case tab
+    /// Option-Tab / Option-Shift-Tab: Tab through every item on a WebKit
+    /// page (Safari, WKWebView apps such as Buzz). With Full Keyboard Access
+    /// off, the macOS default, WebKit's plain Tab visits only text fields
+    /// and pop-ups and skips buttons and links; Option-Tab visits all of
+    /// them (WebKit EventHandlerMac `tabsToAllFormControls`, #29).
+    case allItemsTab
     /// Down / Up.
     case vertical
     /// Right / Left.
@@ -58,10 +64,35 @@ public enum FocusMovePlan: Equatable, Sendable {
         return .tab
     }
 
+    /// The Tab plan for a page: `allItemsTab` on WebKit pages, else `tab`.
+    public static func tab(onWebKitPage: Bool) -> FocusMovePlan {
+        onWebKitPage ? .allItemsTab : .tab
+    }
+
+    /// WebKit browsers with a user setting that inverts Option-Tab: Safari's
+    /// "Press Tab to highlight each item" (WebKit `tabsToLinks`). With it on,
+    /// plain Tab visits every item and Option-Tab skips buttons and links;
+    /// with it off, the reverse. zipsqueal can't read Safari's setting
+    /// without a privacy prompt, so these keep plain Tab, as before #29.
+    /// WKWebView apps (Buzz) get WebKit's default, `tabFocusesLinks` off.
+    public static let webKitBrowsersWithTabSetting: Set<String> = [
+        "com.apple.Safari", "com.apple.SafariTechnologyPreview", "com.kagi.kagimacOS",
+    ]
+
+    /// Whether a WebKit app's pages get Option-Tab: everything but the
+    /// browsers whose Tab setting is the user's.
+    public static func webKitUsesOptionTab(bundleID: String?) -> Bool {
+        guard let bundleID else { return false }
+        return !webKitBrowsersWithTabSetting.contains(bundleID)
+    }
+
+    /// Whether the keys go with Option held.
+    public var option: Bool { self == .allItemsTab }
+
     /// Key codes (forward, backward) and whether backward needs Shift.
     public var keys: (forward: UInt16, backward: UInt16, backwardShift: Bool)? {
         switch self {
-        case .tab: (48, 48, true)        // Tab / Shift-Tab
+        case .tab, .allItemsTab: (48, 48, true) // Tab / Shift-Tab
         case .vertical: (125, 126, false) // Down / Up
         case .horizontal: (124, 123, false) // Right / Left
         case .refuseText: nil
@@ -108,9 +139,19 @@ public protocol FocusEnvironment {
     func plan(for element: E) -> (plan: FocusMovePlan, list: E?)
     /// The list's selected item (row or child), if it reports one.
     func selection(in list: E) -> E?
-    func send(key: UInt16, shift: Bool)
+    func send(key: UInt16, shift: Bool, option: Bool)
     /// Lets the app react to the key.
     func settle()
+    /// Whether the element is inside a web page (an AXWebArea ancestor at
+    /// any depth). There, arrow keys that move nothing fall back to Tab.
+    func isOnWebPage(_ element: E) -> Bool
+    /// The Tab plan on this app's web pages (`allItemsTab` for WebKit).
+    var webTabPlan: FocusMovePlan { get }
+}
+
+public extension FocusEnvironment {
+    func isOnWebPage(_ element: E) -> Bool { false }
+    var webTabPlan: FocusMovePlan { .tab }
 }
 
 /// "next N" / "previous N", one step at a time, re-deciding everything
@@ -120,6 +161,12 @@ public protocol FocusEnvironment {
 /// every key before the step is credited; and a step counts when either
 /// AX focus moved or the list's selected item changed (a focused table
 /// moves its selection while focus stays on the table).
+///
+/// On web pages the plan is a guess from ARIA roles, and pages often
+/// declare a list or toolbar they don't drive with the arrows (#29: GitHub's
+/// Pin button, Hermes' sidebar). So when an arrow key there moves neither
+/// focus nor the selection, the same step sends Tab / Shift-Tab instead, and
+/// the rest of the run uses Tab for arrow plans.
 public enum FocusStepper {
     public struct Outcome<E: Equatable> {
         public var report: FocusMoveReport
@@ -127,6 +174,10 @@ public enum FocusStepper {
         public var landedOn: E?
         /// The plan of the first step (for the log).
         public var firstPlan: FocusMovePlan?
+        /// An arrow plan was replaced by Tab because the arrows moved nothing.
+        public var fellBackToTab = false
+        /// Tab was tried after the arrows moved nothing (whether or not it worked).
+        public var triedTab = false
     }
 
     /// `window` is the focused window captured at key press, not now: the
@@ -144,42 +195,67 @@ public enum FocusStepper {
         }
         var current = start
         out.landedOn = start
+        var preferTab = false // the arrows already failed on this page
         for _ in 0..<count {
             guard env.frontPID() == pid else { out.report.stopReason = "another app is in front"; break }
             guard let w = env.focusedWindow(), w == window else { out.report.stopReason = "another window is in front"; break }
             guard env.focused() == .element(current) else { out.report.stopReason = "focus changed elsewhere"; break }
 
-            let (plan, list) = env.plan(for: current)
+            var (plan, list) = env.plan(for: current)
             if out.firstPlan == nil { out.firstPlan = plan }
-            guard let keys = plan.keys else { out.report.stopReason = "focus is in a text area"; break }
-            let selectedBefore = list.flatMap(env.selection(in:))
+            let isArrows = plan == .vertical || plan == .horizontal
+            let onWeb = isArrows && env.isOnWebPage(current)
+            if preferTab && onWeb { plan = env.webTabPlan }
+            guard plan.keys != nil else { out.report.stopReason = "focus is in a text area"; break }
 
-            env.send(key: forward ? keys.forward : keys.backward, shift: !forward && keys.backwardShift)
-            env.settle()
-
-            // The key may have switched app or window (a Tab out of a
-            // sheet, a list item that opens a window): don't credit that.
-            guard env.frontPID() == pid else { out.report.stopReason = "another app is in front"; break }
-            guard let w = env.focusedWindow(), w == window else { out.report.stopReason = "another window is in front"; break }
-
-            switch env.focused() {
-            case let .element(e) where e != current:
-                current = e
-                out.landedOn = e
-                out.report.moved += 1
-            case .element:
-                if let list, let after = env.selection(in: list), after != selectedBefore {
-                    out.landedOn = after // selection moved, focus stayed on the list
-                    out.report.moved += 1
-                } else {
-                    out.report.stopReason = "focus didn't move"
+            /// Sends one key of `plan` and judges it: nil = moved (credited),
+            /// otherwise why it stopped. "focus didn't move" is retryable.
+            func press(_ plan: FocusMovePlan) -> String? {
+                let keys = plan.keys!
+                let selectedBefore = list.flatMap(env.selection(in:))
+                env.send(key: forward ? keys.forward : keys.backward, shift: !forward && keys.backwardShift, option: plan.option)
+                env.settle()
+                // The key may have switched app or window (a Tab out of a
+                // sheet, a list item that opens a window): don't credit that.
+                guard env.frontPID() == pid else { return "another app is in front" }
+                guard let w = env.focusedWindow(), w == window else { return "another window is in front" }
+                switch env.focused() {
+                case let .element(e) where e != current:
+                    current = e
+                    out.landedOn = e
+                    return nil
+                case .element:
+                    if let list, let after = env.selection(in: list), after != selectedBefore {
+                        out.landedOn = after // selection moved, focus stayed on the list
+                        return nil
+                    }
+                    return "focus didn't move"
+                case .none:
+                    return "focus left the app's elements"
+                case let .failed(why):
+                    return "focus unreadable (\(why))"
                 }
-            case .none:
-                out.report.stopReason = "focus left the app's elements"
-            case let .failed(why):
-                out.report.stopReason = "focus unreadable (\(why))"
             }
-            if out.report.stopReason != nil { break }
+
+            var stop = press(plan)
+            let tabbing = plan == .tab || plan == .allItemsTab
+            if stop == "focus didn't move", onWeb, !tabbing {
+                // The page ignored the arrows: Tab, in the same step.
+                list = nil
+                out.triedTab = true
+                stop = press(env.webTabPlan)
+                if stop == nil {
+                    out.fellBackToTab = true
+                    preferTab = true
+                }
+            } else if stop == nil, tabbing, preferTab {
+                out.fellBackToTab = true
+            }
+            if let stop {
+                out.report.stopReason = stop
+                break
+            }
+            out.report.moved += 1
         }
         return out
     }
