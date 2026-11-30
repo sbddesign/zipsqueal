@@ -20,7 +20,12 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var config: Config
     private let store: ConfigStore
     /// Set by main before launch when the config file couldn't be used.
-    var startupConfigError: String?
+    var startupConfigError: String? {
+        get { status.configError }
+        set { status.configError = newValue }
+    }
+    /// What the status line and the "ready" readout are derived from. Main thread.
+    private var status = AppStatus()
     /// Bumped on every successful reload; confirmations are bound to it.
     private var configRevision = 0
     /// Registered pair, and the one pending from reloads while a key is held.
@@ -99,19 +104,17 @@ final class AppController: NSObject, NSApplicationDelegate {
 
         do {
             hotkeys = try makeHotkeys(hotkeySpec, dictationSpec)
+            status.hotkeys = .init(command: hotkeySpec, dictation: dictationSpec)
         } catch {
             // Keep starting up: with the config watch running, saving a
             // working pair registers it without a relaunch (#14).
             bindings.didRegister(nil)
-            setStatus("Hotkey: \(error)")
-            panel.show("zipsqueal: \(error)", state: .error)
-            startupConfigError = startupConfigError ?? "hotkeys failed: \(error); set working ones in the config file"
+            status.hotkeys = nil
+            status.hotkeyError = "\(error)"
+            log.note("hotkeys failed at launch: \(error)")
         }
-
-        if let e = startupConfigError {
-            log.note(e)
-            panel.show(e, state: .error)
-        }
+        if let e = status.configError { log.note(e) }
+        showStatus(readout: true)
         // Live reload: edits to the config file apply without a relaunch.
         store.watch { [weak self] in self?.reloadConfig() }
 
@@ -141,23 +144,21 @@ final class AppController: NSObject, NSApplicationDelegate {
             self.dismissHintsNow()
         }
 
-        setStatus("Loading model…")
+        showStatus(readout: false)
         work.async {
             do {
                 let t = try Transcriber()
                 DispatchQueue.main.async {
                     self.transcriber = t
-                    if self.axTrusted { self.setStatus("Ready: \(self.hotkeySpec) commands, \(self.dictationSpec) dictation") }
-                    if let e = self.startupConfigError {
-                        self.panel.show(e, state: .error) // don't let "ready" hide a broken config
-                    } else {
-                        self.panel.show(self.axTrusted ? "zipsqueal ready: hold \(self.hotkeySpec) for commands, \(self.dictationSpec) to dictate" : Readout.accessibilityMissing, state: self.axTrusted ? .info : .error)
-                    }
+                    // From the state *now*: hotkeys or the config may have
+                    // changed while the model loaded.
+                    self.status.modelLoaded = true
+                    self.showStatus(readout: true)
                 }
             } catch {
                 DispatchQueue.main.async {
-                    self.setStatus("\(error)")
-                    self.panel.show("zipsqueal: \(error)", state: .error)
+                    self.status.modelError = "\(error)"
+                    self.showStatus(readout: true)
                 }
             }
         }
@@ -309,6 +310,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         case let .failure(e):
             let first = e.issues.first.map(\.description) ?? "invalid"
             log.note("config reload failed, kept the last good config: \(e.issues.map(\.description).joined(separator: " | "))")
+            status.configError = "config.json: \(first) (kept the last good config; run `zipsqueal config check`)"
             panel.show("config.json: \(first)\n(kept the last good config; run `zipsqueal config check`)", state: .error)
         case let .success(new):
             var note = "config reloaded"
@@ -325,7 +327,8 @@ final class AppController: NSObject, NSApplicationDelegate {
             configRevision += 1
             log.note(note)
             panel.show(note, state: note.contains("failed") || note.contains("NO hotkeys") ? .error : .done)
-            if axTrusted, !hotkeys.isEmpty { setStatus("Ready: \(hotkeySpec) commands, \(dictationSpec) dictation") }
+            status.configError = nil // fixed by this save
+            showStatus(readout: false)
         }
     }
 
@@ -339,18 +342,26 @@ final class AppController: NSObject, NSApplicationDelegate {
             hotkeySpec = cmd
             dictationSpec = dict
             bindings.didRegister(.init(command: cmd, dictation: dict))
+            status.hotkeys = .init(command: cmd, dictation: dict)
+            status.hotkeyError = nil
+            showStatus(readout: false)
             return "hotkeys now \(cmd) / \(dict)"
         } catch let newError {
             do {
                 hotkeys = try makeHotkeys(old.0, old.1)
                 bindings.didRegister(.init(command: old.0, dictation: old.1))
+                status.hotkeys = .init(command: old.0, dictation: old.1)
+                status.hotkeyError = nil
+                showStatus(readout: false)
                 return "new hotkeys failed (\(newError)); kept \(old.0) / \(old.1)"
             } catch let oldError {
                 hotkeys = []
                 // Nothing is registered now, so the next valid save (even of
                 // the old pair) tries again (#14).
                 bindings.didRegister(nil)
-                setStatus("No hotkeys registered: fix the config's hotkeys or relaunch zipsqueal")
+                status.hotkeys = nil
+                status.hotkeyError = "\(newError); restoring the old pair: \(oldError)"
+                showStatus(readout: false)
                 return "new hotkeys failed (\(newError)) and restoring \(old.0) / \(old.1) failed too (\(oldError)): NO hotkeys are registered; save a working pair in the config or relaunch zipsqueal"
             }
         }
@@ -377,18 +388,18 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     private func applyTrust(_ trusted: Bool, announce: Bool) {
+        status.axTrusted = trusted
+        if statusLine != nil { showStatus(readout: false) }
         grantItem.isHidden = trusted
         if !recording { statusItem.button?.title = trusted ? "zsq" : "zsq ⚠" }
         if trusted {
             if announce {
                 log.note("accessibility granted")
-                setStatus("Ready: \(hotkeySpec) commands, \(dictationSpec) dictation")
-                panel.show("Accessibility granted. Ready.", state: .done)
+                panel.show("Accessibility granted.", state: .done)
                 // Flags set while untrusted all failed with apiDisabled.
                 Actions.runningApps().forEach(flagIfChromium)
             }
         } else {
-            setStatus("Accessibility not granted: click Grant Accessibility…")
             if announce {
                 log.note("accessibility lost")
                 panel.show(Readout.accessibilityMissing, state: .error)
@@ -404,6 +415,16 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     private func setStatus(_ s: String) { statusLine.title = s }
+
+    /// Status line (and optionally the readout) from `status`, never from
+    /// whatever happened last.
+    private func showStatus(readout: Bool) {
+        setStatus(status.statusLine)
+        if readout {
+            let r = status.readout
+            panel.show(r.text, state: r.state)
+        }
+    }
 
     @objc private func openLog() { NSWorkspace.shared.open(log.url) }
 
