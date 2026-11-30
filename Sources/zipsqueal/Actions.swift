@@ -78,8 +78,8 @@ enum Actions {
             r.result = "cancelled: front app changed since key press; Esc not sent"
             return
         }
-        postKey(53, &r) // kVK_Escape
-        r.method = "CGEvent Esc"
+        postKey(53, toPID: app.processIdentifier, &r) // kVK_Escape, to that app only
+        r.method = "CGEvent Esc (to pid)"
     }
 
     /// Takes focus out of the field focused at key press. AX has no "blur"
@@ -98,28 +98,54 @@ enum Actions {
             r.result = "no-match: nothing focused at key press"
             return
         }
-        let axApp = AXElement.app(app.processIdentifier)
+        let pid = app.processIdentifier
+        let axApp = AXElement.app(pid)
         r.matched = "\(field.role) \(field.label ?? "")"
-        func moved() -> Bool {
-            Thread.sleep(forTimeInterval: 0.08)
-            guard let now = axApp.element(kAXFocusedUIElementAttribute) else { return true }
-            return !(now == field)
-        }
         var tried: [String] = []
-        func attempt(_ name: String, _ err: AXError) -> Bool {
-            let ok = err == .success && moved()
-            tried.append("\(name): \(err == .success ? (ok ? "moved" : "accepted, focus stayed") : err.name)")
-            return ok
+
+        /// Destination unchanged since key press? Checked before every step.
+        func precheck() -> UnfocusPrecheck {
+            unfocusPrecheck(pid: pid, livePID: focusedApp()?.processIdentifier,
+                            window: s.window, liveWindow: axApp.element(kAXFocusedWindowAttribute),
+                            field: field, liveFocused: axApp.focusRead())
         }
-        func done(_ how: String) {
+        /// After a step: did focus leave the field? A failed read is "unknown",
+        /// never success.
+        func outcome(_ name: String, _ err: AXError) -> Bool {
+            guard err == .success else {
+                tried.append("\(name): \(err.name)")
+                return false
+            }
+            Thread.sleep(forTimeInterval: 0.08)
+            switch focusLeft(field, axApp.focusRead()) {
+            case true?: tried.append("\(name): moved"); return true
+            case false?: tried.append("\(name): accepted, focus stayed"); return false
+            case nil: tried.append("\(name): accepted, focus unreadable"); return false
+            }
+        }
+        func finish(ok how: String?) {
             r.method = tried.joined(separator: "; ")
-            r.result = "ok (\(how))"
+            r.result = how.map { "ok (\($0))" }
+                ?? "unsupported: \(app.localizedName ?? "app") kept focus on \(field.role); try \"escape\", or just say an app name"
+        }
+        /// Runs one step if the destination is still right; false = stop.
+        func step(_ name: String, _ run: () -> AXError) -> Bool? {
+            let pc = precheck()
+            guard pc == .proceed else {
+                tried.append("\(name): skipped (\(pc))")
+                r.method = tried.joined(separator: "; ")
+                r.result = "cancelled: \(pc == .appChanged ? "another app" : pc == .windowChanged ? "another window" : pc == .fieldChanged ? "another field" : "an unreadable focus") since key press; nothing more sent"
+                return nil
+            }
+            return outcome(name, run())
         }
 
-        if attempt("AXFocused=false", field.set(kAXFocusedAttribute, kCFBooleanFalse)) { return done("AXFocused=false") }
-        if let window = s.window,
-           attempt("focus window", axApp.set(kAXFocusedUIElementAttribute, window.ref)) { return done("focus window") }
-
+        guard let s1 = step("AXFocused=false", { field.set(kAXFocusedAttribute, kCFBooleanFalse) }) else { return }
+        if s1 { return finish(ok: "AXFocused=false") }
+        if let window = s.window {
+            guard let s2 = step("focus window", { axApp.set(kAXFocusedUIElementAttribute, window.ref) }) else { return }
+            if s2 { return finish(ok: "focus window") }
+        }
         // The web area the field is in, from the press-time tree.
         let webArea: AXElement? = s.nodes.firstIndex { $0.element == field }.flatMap { i in
             var p = s.nodes[i].parent
@@ -130,18 +156,22 @@ enum Actions {
             return nil
         }
         if let webArea {
-            if attempt("focus web area", webArea.set(kAXFocusedAttribute, kCFBooleanTrue)) { return done("focus web area") }
-            var kr = ActionRecord(time: Date(), transcript: "", command: "", result: "")
-            postKey(48, flags: .maskShift, &kr) // kVK_Tab
-            let ok = kr.result == "ok" && moved()
-            tried.append("Shift-Tab: \(ok ? "moved" : "focus stayed")")
-            if ok { return done("Shift-Tab") }
+            guard let s3 = step("focus web area", { webArea.set(kAXFocusedAttribute, kCFBooleanTrue) }) else { return }
+            if s3 { return finish(ok: "focus web area") }
+            // Shift-Tab, delivered to this process only, never globally.
+            guard let s4 = step("Shift-Tab", {
+                var kr = ActionRecord(time: Date(), transcript: "", command: "", result: "")
+                postKey(48, flags: .maskShift, toPID: pid, &kr) // kVK_Tab
+                return kr.result == "ok" ? .success : .failure
+            }) else { return }
+            if s4 { return finish(ok: "Shift-Tab") }
         }
-        r.method = tried.joined(separator: "; ")
-        r.result = "unsupported: \(app.localizedName ?? "app") kept focus on \(field.role); try \"escape\", or just say an app name"
+        finish(ok: nil)
     }
 
-    private static func postKey(_ code: CGKeyCode, flags: CGEventFlags = [], _ r: inout ActionRecord) {
+    /// Posts a key press. With `toPID` it goes to that process only
+    /// (CGEvent.postToPid), so a focus change in between can't redirect it.
+    private static func postKey(_ code: CGKeyCode, flags: CGEventFlags = [], toPID: pid_t? = nil, _ r: inout ActionRecord) {
         let src = CGEventSource(stateID: .hidSystemState)
         for down in [true, false] {
             guard let ev = CGEvent(keyboardEventSource: src, virtualKey: code, keyDown: down) else {
@@ -149,7 +179,7 @@ enum Actions {
                 return
             }
             ev.flags = flags // exactly these; the hotkey's modifiers may still be physically held
-            ev.post(tap: .cghidEventTap)
+            if let toPID { ev.postToPid(toPID) } else { ev.post(tap: .cghidEventTap) }
         }
         r.result = "ok"
     }

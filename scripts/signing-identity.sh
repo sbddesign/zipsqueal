@@ -24,6 +24,9 @@
 set -eu
 
 dir="${ZSQ_SIGNING_DIR:-$HOME/Library/Application Support/zipsqueal/signing}"
+# Resolve symlinks (/var -> /private/var): the keychain search list stores
+# resolved paths, and entries are matched against it exactly.
+if [ -d "$dir" ]; then dir=$(cd "$dir" && pwd -P); fi
 kc="$dir/zipsqueal-signing.keychain-db"
 pwfile="$dir/keychain-password"
 idfile="$dir/identity"
@@ -52,10 +55,48 @@ fi
 
 mkdir -p "$dir"
 chmod 700 "$dir"
-tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
+dir=$(cd "$dir" && pwd -P)
+kc="$dir/zipsqueal-signing.keychain-db"
+pwfile="$dir/keychain-password"
+idfile="$dir/identity"
+umask 077
 
-cat > "$tmp/cert.cnf" <<CNF
+add_to_search_list() {
+  if ! search_list | grep -qxF "$kc"; then
+    current=$(search_list)
+    # shellcheck disable=SC2086
+    (IFS='
+'; security list-keychains -d user -s $current "$kc")
+  fi
+}
+
+# Resume an interrupted setup instead of starting over: a keychain left
+# behind must keep the password it was created with.
+if [ -f "$kc" ]; then
+  if [ ! -f "$pwfile" ]; then
+    echo "found $kc from an interrupted setup, but not its password file." >&2
+    echo "it can't be unlocked; run: scripts/signing-identity.sh --remove, then run this again." >&2
+    exit 1
+  fi
+  kcpass=$(cat "$pwfile")
+  security unlock-keychain -p "$kcpass" "$kc"
+  echo "resuming an interrupted setup in $kc"
+else
+  # Password file first, keychain second: an interruption in between
+  # leaves a password file and no keychain, which the next run handles.
+  kcpass=$(openssl rand -hex 24)
+  printf '%s' "$kcpass" > "$pwfile"
+  security create-keychain -p "$kcpass" "$kc"
+  security set-keychain-settings "$kc" # no auto-lock timeout
+  security unlock-keychain -p "$kcpass" "$kc"
+fi
+
+has_identity() { security find-identity -p codesigning "$kc" | grep -q '[0-9])'; }
+
+if ! has_identity; then
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
+  cat > "$tmp/cert.cnf" <<CNF
 [req]
 distinguished_name = dn
 x509_extensions = ext
@@ -67,28 +108,17 @@ basicConstraints = critical,CA:false
 keyUsage = critical,digitalSignature
 extendedKeyUsage = critical,codeSigning
 CNF
-openssl req -x509 -newkey rsa:3072 -nodes -keyout "$tmp/key.pem" -out "$tmp/cert.pem" \
-  -days 3650 -config "$tmp/cert.cnf" 2>/dev/null
-p12pass=$(openssl rand -hex 16)
-openssl pkcs12 -export -legacy -inkey "$tmp/key.pem" -in "$tmp/cert.pem" -out "$tmp/id.p12" \
-  -passout "pass:$p12pass" 2>/dev/null \
-  || openssl pkcs12 -export -inkey "$tmp/key.pem" -in "$tmp/cert.pem" -out "$tmp/id.p12" -passout "pass:$p12pass"
-
-kcpass=$(openssl rand -hex 24)
-umask 077
-printf '%s' "$kcpass" > "$pwfile"
-security create-keychain -p "$kcpass" "$kc"
-security set-keychain-settings "$kc" # no auto-lock timeout
-security unlock-keychain -p "$kcpass" "$kc"
-security import "$tmp/id.p12" -k "$kc" -P "$p12pass" -T /usr/bin/codesign >/dev/null
-# Let codesign use the key without a GUI "allow access" prompt.
+  openssl req -x509 -newkey rsa:3072 -nodes -keyout "$tmp/key.pem" -out "$tmp/cert.pem" \
+    -days 3650 -config "$tmp/cert.cnf" 2>/dev/null
+  p12pass=$(openssl rand -hex 16)
+  openssl pkcs12 -export -legacy -inkey "$tmp/key.pem" -in "$tmp/cert.pem" -out "$tmp/id.p12" \
+    -passout "pass:$p12pass" 2>/dev/null \
+    || openssl pkcs12 -export -inkey "$tmp/key.pem" -in "$tmp/cert.pem" -out "$tmp/id.p12" -passout "pass:$p12pass"
+  security import "$tmp/id.p12" -k "$kc" -P "$p12pass" -T /usr/bin/codesign >/dev/null
+fi
+# Idempotent: let codesign use the key without a GUI "allow access" prompt.
 security set-key-partition-list -S apple-tool:,apple: -s -k "$kcpass" "$kc" >/dev/null
-
-# Add to the search list, keeping the existing entries.
-current=$(search_list)
-# shellcheck disable=SC2086
-(IFS='
-'; security list-keychains -d user -s $current "$kc")
+add_to_search_list
 
 sha=$(security find-identity -p codesigning "$kc" | awk '/\)/ {print $2; exit}')
 [ -n "$sha" ] || { echo "could not find the new identity in $kc" >&2; exit 1; }

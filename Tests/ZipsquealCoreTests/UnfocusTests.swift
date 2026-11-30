@@ -1,0 +1,38 @@
+import XCTest
+@testable import ZipsquealCore
+
+final class UnfocusTests: XCTestCase {
+    func testFailedReadIsNotSuccess() {
+        // Review of bd877e5: a failed AX read used to count as "moved".
+        XCTAssertNil(focusLeft("field", FocusRead<String>.failed("cannotComplete")))
+        XCTAssertEqual(focusLeft("field", .none), true)
+        XCTAssertEqual(focusLeft("field", .element("button")), true)
+        XCTAssertEqual(focusLeft("field", .element("field")), false)
+    }
+
+    func testSwitchingAppsDuringPendingUnfocusCancels() {
+        // Pressed in Hermes (pid 10); the user is in Signal (pid 11) by the
+        // time the next fallback would send Shift-Tab.
+        XCTAssertEqual(unfocusPrecheck(pid: 10, livePID: 11, window: "W", liveWindow: "W2",
+                                       field: "F", liveFocused: .element("G")), .appChanged)
+        XCTAssertEqual(unfocusPrecheck(pid: 10, livePID: nil, window: "W", liveWindow: nil,
+                                       field: "F", liveFocused: .none), .appChanged)
+    }
+
+    func testOtherWindowOrFieldCancels() {
+        XCTAssertEqual(unfocusPrecheck(pid: 10, livePID: 10, window: "W", liveWindow: "W2",
+                                       field: "F", liveFocused: .element("F")), .windowChanged)
+        XCTAssertEqual(unfocusPrecheck(pid: 10, livePID: 10, window: "W", liveWindow: "W",
+                                       field: "F", liveFocused: .element("G")), .fieldChanged)
+        XCTAssertEqual(unfocusPrecheck(pid: 10, livePID: 10, window: "W", liveWindow: "W",
+                                       field: "F", liveFocused: .failed("x")), .unreadable)
+    }
+
+    func testSameDestinationProceeds() {
+        XCTAssertEqual(unfocusPrecheck(pid: 10, livePID: 10, window: "W", liveWindow: "W",
+                                       field: "F", liveFocused: .element("F")), .proceed)
+        // No window known at press: only app and field are checked.
+        XCTAssertEqual(unfocusPrecheck(pid: 10, livePID: 10, window: nil as String?, liveWindow: "W",
+                                       field: "F", liveFocused: .element("F")), .proceed)
+    }
+}
