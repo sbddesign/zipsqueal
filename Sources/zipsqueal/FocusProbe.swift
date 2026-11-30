@@ -46,7 +46,7 @@ enum FocusProbe {
         Thread.sleep(forTimeInterval: 0.6)
         let grammar = CommandGrammar(config: (try? ConfigStore().load().get()) ?? Config.defaults)
         for line in script.split(separator: ";").map({ $0.trimmingCharacters(in: .whitespaces) }) where !line.isEmpty {
-            let pressRead = axApp.focusRead()
+            let pressRead = axApp.focusRead(pressTime: true)
             let pressFocus: AXElement? = if case let .element(e) = pressRead { e } else { nil }
             let pressWindow = axApp.element(kAXFocusedWindowAttribute)
             var snap = AXSnapshot.take(app: app, focusedAtPress: pressFocus)

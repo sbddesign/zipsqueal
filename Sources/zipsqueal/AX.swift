@@ -25,16 +25,19 @@ struct AXElement: Equatable, @unchecked Sendable {
 
     /// Like `element`, but keeps the difference between "no value" and a
     /// failed read.
-    func focusRead(_ name: String = kAXFocusedUIElementAttribute) -> FocusRead<AXElement> {
+    /// `pressTime`: an unsupported attribute is unknown, not "nothing
+    /// focused" (see ZipsquealCore `focusRead`).
+    func focusRead(_ name: String = kAXFocusedUIElementAttribute, pressTime: Bool = false) -> FocusRead<AXElement> {
         var v: CFTypeRef?
         let err = AXUIElementCopyAttributeValue(ref, name as CFString, &v)
-        switch err {
-        case .success:
-            guard let v, CFGetTypeID(v) == AXUIElementGetTypeID() else { return .failed("not an element") }
-            return .element(AXElement(ref: v as! AXUIElement))
-        case .noValue, .attributeUnsupported: return .none
-        default: return .failed(err.name)
+        let status: FocusReadStatus = switch err {
+        case .success: .element
+        case .noValue: .noValue
+        case .attributeUnsupported: .attributeUnsupported
+        default: .error(err.name)
         }
+        let el: AXElement? = if let v, CFGetTypeID(v) == AXUIElementGetTypeID() { AXElement(ref: v as! AXUIElement) } else { nil }
+        return ZipsquealCore.focusRead(status, el, pressTime: pressTime)
     }
 
     func element(_ name: String) -> AXElement? {
@@ -50,6 +53,8 @@ struct AXElement: Equatable, @unchecked Sendable {
     }
 
     var role: String { string(kAXRoleAttribute) ?? "?" }
+    /// The role, or nil when it can't be read (where "?" would be a guess).
+    var readableRole: String? { string(kAXRoleAttribute) }
     var subrole: String? { string(kAXSubroleAttribute) }
     var children: [AXElement] { elements(kAXChildrenAttribute) }
 

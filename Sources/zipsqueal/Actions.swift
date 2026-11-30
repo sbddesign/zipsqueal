@@ -108,7 +108,7 @@ enum Actions {
         // the page, where the first had put it, and reported "unsupported").
         // A failed read is not "nothing focused" (#32 review).
         let field: AXElement
-        switch unfocusStart(s.focusReadAtPress, roles: { ($0.role, $0.subrole) }) {
+        switch unfocusStart(s.focusReadAtPress, roles: { ($0.readableRole, $0.subrole) }) {
         case let .leave(e):
             field = e
         case let .alreadyOff(e):

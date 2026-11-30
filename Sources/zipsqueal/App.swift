@@ -635,7 +635,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         let front = Actions.focusedApp()
         // Three-way: an element, nothing focused, or a failed read (a 1 s
         // timeout). "unfocus" must not mistake a failed read for "nothing".
-        let focusReadAtPress = front.map { AXElement.app($0.processIdentifier).focusRead() }
+        let focusReadAtPress = front.map { AXElement.app($0.processIdentifier).focusRead(pressTime: true) }
         let focusedAtPress: AXElement? = if case let .element(e)? = focusReadAtPress { e } else { nil }
         // The window too, read now, never substituted: the tree walk below
         // may fall back to another window or re-sample during the refill.
