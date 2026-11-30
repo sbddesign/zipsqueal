@@ -42,3 +42,41 @@ final class ReadoutTests: XCTestCase {
         }
     }
 }
+
+final class ReadoutStyleTests: XCTestCase {
+    func testEveryStateHasADistinctCaption() {
+        let captions = ReadoutState.allCases.map(\.caption)
+        XCTAssertEqual(Set(captions).count, ReadoutState.allCases.count)
+        XCTAssertFalse(captions.contains(""))
+    }
+
+    func testSplitTakesTheFirstLineAsHeadline() {
+        let r = Readout.split("“open signal”\nswitchTo → Signal: ok  (120 ms)")
+        XCTAssertEqual(r.headline, "“open signal”")
+        XCTAssertEqual(r.detail, "switchTo → Signal: ok  (120 ms)")
+    }
+
+    func testSplitOneLineHasNoDetail() {
+        XCTAssertEqual(Readout.split("Transcribing…").headline, "Transcribing…")
+        XCTAssertNil(Readout.split("Transcribing…").detail)
+        XCTAssertNil(Readout.split("trailing\n  \n").detail)
+        XCTAssertEqual(Readout.split("trailing\n  \n").headline, "trailing")
+    }
+
+    func testRenderedRecordsSplitIntoTranscriptAndOutcome() {
+        var r = ActionRecord(time: Date(), transcript: "pick 7", command: "pick", result: "ok")
+        r.matched = "Reply"
+        let parts = Readout.split(Readout.render(r).text)
+        XCTAssertEqual(parts.headline, "“pick 7”")
+        XCTAssertEqual(parts.detail, "pick → Reply: ok")
+    }
+
+    func testVersionLine() {
+        XCTAssertEqual(Readout.versionLine(short: "0.1.0", git: "a9fca4b"), "Version 0.1.0 (a9fca4b)")
+        XCTAssertEqual(Readout.versionLine(short: "0.1.0", git: "v0.1.0-3-gabc1234-dirty"), "Version 0.1.0 (v0.1.0-3-gabc1234-dirty)")
+        XCTAssertEqual(Readout.versionLine(short: "0.1.0", git: nil), "Version 0.1.0")
+        XCTAssertEqual(Readout.versionLine(short: "0.1.0", git: ""), "Version 0.1.0")
+        XCTAssertEqual(Readout.versionLine(short: nil, git: "abc"), "Development build (not bundled)")
+        XCTAssertEqual(Readout.versionLine(short: "", git: nil), "Development build (not bundled)")
+    }
+}

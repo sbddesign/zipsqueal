@@ -41,6 +41,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     /// Dismisses hints from any thread without waiting for `work`.
     private let hintGeneration = HintGeneration()
     private var statusItem: NSStatusItem!
+    private var barIcon: NSImage?
     private var statusLine: NSMenuItem!
     private let panel = ReadoutPanel()
     private let recorder = Recorder()
@@ -75,8 +76,13 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ note: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        statusItem.button?.title = "zsq"
+        barIcon = MenuBarIcon.image()
+        statusItem.button?.image = barIcon
+        statusItem.button?.imagePosition = .imageLeading
+        setBarMark("")
         let menu = NSMenu()
+        menu.addItem(withTitle: "About Zipsqueal", action: #selector(showAbout), keyEquivalent: "").target = self
+        menu.addItem(.separator())
         statusLine = NSMenuItem(title: "Starting…", action: nil, keyEquivalent: "")
         menu.addItem(statusLine)
         grantItem = NSMenuItem(title: "Grant Accessibility…", action: #selector(openAccessibilitySettings), keyEquivalent: "")
@@ -391,7 +397,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         status.axTrusted = trusted
         if statusLine != nil { showStatus(readout: false) }
         grantItem.isHidden = trusted
-        if !recording { statusItem.button?.title = trusted ? "zsq" : "zsq ⚠" }
+        if !recording { setBarMark(trusted ? "" : "⚠") }
         if trusted {
             if announce {
                 log.note("accessibility granted")
@@ -426,6 +432,19 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// The menu bar shows the mark (or "zsq" when unbundled) plus a state
+    /// sign: ● command, ✎ dictation, … working, ⚠ no Accessibility.
+    private func setBarMark(_ sign: String) {
+        guard let button = statusItem.button else { return }
+        if barIcon != nil {
+            button.title = sign.isEmpty ? "" : " \(sign)"
+        } else {
+            button.title = sign.isEmpty ? "zsq" : "zsq \(sign)"
+        }
+    }
+
+    @objc private func showAbout() { About.show() }
+
     @objc private func openLog() { NSWorkspace.shared.open(log.url) }
 
     // MARK: utterance
@@ -449,10 +468,10 @@ final class AppController: NSObject, NSApplicationDelegate {
         let focusedAtPress = front.flatMap { AXElement.app($0.processIdentifier).element(kAXFocusedUIElementAttribute) }
         recording = true
         self.mode = mode
-        statusItem.button?.title = mode == .command ? "zsq ●" : "zsq ✎"
+        setBarMark(mode == .command ? "●" : "✎")
         do { try recorder.start() } catch {
             recording = false
-            statusItem.button?.title = "zsq"
+            setBarMark("")
             panel.show("Mic: \(error)", state: .error)
             return
         }
@@ -488,7 +507,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         // very hotkey whose event is being handled.
         if bindings.pending != nil { DispatchQueue.main.async { self.applyPendingHotkeys() } }
         busy = true
-        statusItem.button?.title = "zsq …"
+        setBarMark("…")
         let releasedAt = DispatchTime.now()
         let samples = recorder.stop()
         let firstAudio = recorder.firstBufferMs
@@ -536,7 +555,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             r.timings.releaseToActionMs = round1(ms(since: releasedAt))
             DispatchQueue.main.async {
                 self.busy = false
-                self.statusItem.button?.title = self.axTrusted ? "zsq" : "zsq ⚠"
+                self.setBarMark(self.axTrusted ? "" : "⚠")
                 self.log.write(r)
                 let out = Readout.render(r)
                 self.panel.show(out.text, state: out.state)
@@ -582,43 +601,3 @@ final class ActionLogFile {
     }
 }
 
-/// Floating readout that never becomes key or main, so the app you are
-/// talking to keeps focus.
-final class ReadoutPanel {
-    private let panel: NSPanel
-    private let label = NSTextField(wrappingLabelWithString: "")
-    private var hideWork: DispatchWorkItem?
-
-    init() {
-        panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 460, height: 64),
-                        styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: true)
-        panel.level = .statusBar
-        panel.isFloatingPanel = true
-        panel.hidesOnDeactivate = false
-        panel.ignoresMouseEvents = true
-        panel.becomesKeyOnlyIfNeeded = true
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-        panel.backgroundColor = NSColor.black.withAlphaComponent(0.78)
-        panel.isOpaque = false
-        panel.hasShadow = true
-        label.textColor = .white
-        label.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
-        label.frame = NSRect(x: 12, y: 8, width: 436, height: 48)
-        panel.contentView?.addSubview(label)
-    }
-
-    /// `state` says what the line is about; how each state looks is
-    /// ReadoutPanel's business (#11).
-    func show(_ text: String, state: ReadoutState = .info) {
-        label.stringValue = text
-        if let screen = NSScreen.main {
-            let f = screen.visibleFrame
-            panel.setFrameOrigin(NSPoint(x: f.maxX - 480, y: f.maxY - 84))
-        }
-        panel.orderFrontRegardless() // shows without activating zipsqueal
-        hideWork?.cancel()
-        let w = DispatchWorkItem { [weak self] in self?.panel.orderOut(nil) }
-        hideWork = w
-        DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: w)
-    }
-}

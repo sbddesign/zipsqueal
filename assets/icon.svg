@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Zipsqueal app icon: a speech bubble holding a Z. macOS icon grid:
+       824 px rounded square on a 1024 canvas, with a soft drop shadow. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4b6bff"/>
+      <stop offset="1" stop-color="#8a3dff"/>
+    </linearGradient>
+    <filter id="shadow" x="0" y="0" width="1024" height="1024" filterUnits="userSpaceOnUse">
+      <feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="#000" flood-opacity="0.28"/>
+    </filter>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)" filter="url(#shadow)"/>
+  <path d="M300 250 H724 a96 96 0 0 1 96 96 V630 a96 96 0 0 1 -96 96 H480 L340 830 L370 726 H300 a96 96 0 0 1 -96 -96 V346 a96 96 0 0 1 96 -96 Z" fill="#fbfaff"/>
+  <polyline points="395,372 629,372 395,604 629,604" fill="none" stroke="#5a52ff" stroke-width="62" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
