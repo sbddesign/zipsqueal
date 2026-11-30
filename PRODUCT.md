@@ -2,14 +2,15 @@
 
 <!-- impeccable:product-schema 1 -->
 
-> Written 2026-11-30 by the Creative Synthesizer for #30. Inferred from issue #30, the owner's 11-30 message and the README; not yet confirmed by the owner. Lines marked (inferred) need a yes.
+> Product truth for the app and the marketing site (#34). Look and feel live in DESIGN.md. Drafted for #30 from the issue, the owner's 2026-11-30 notes and the README; the owner picked direction A on 2026-11-30. Lines marked (inferred) have not been confirmed separately.
 
 ## Platform
 
-macOS (native AppKit menu bar app). Not iOS/Android; Impeccable's `web` value does not apply.
+- App: macOS, native AppKit menu bar app.
+- Marketing site (#34): web, a `website/` package in this repo, deployed on Vercel.
 
 ## Users
-One person driving their own Mac by voice: today the owner, testing daily in Hermes, Buzz, Brave/GitHub. (inferred) Later, open-source users who want local voice control.
+One person driving their own Mac by voice: today the owner, testing daily in Hermes, Buzz, Brave/GitHub. (inferred) Later, open-source users who want local voice control; the marketing site (#34) speaks to them.
 
 ## Product Purpose
 Local-only voice control for macOS. Hold a key, say a command ("select issues", "next", "pick 12") or dictate text; whisper.cpp transcribes on the Mac and zipsqueal acts through the Accessibility tree.

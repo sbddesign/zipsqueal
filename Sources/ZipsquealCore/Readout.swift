@@ -28,6 +28,26 @@ extension Readout {
         return (String(text[..<nl]), rest.isEmpty ? nil : rest)
     }
 
+    /// A headline is a transcript when `render` quoted it (#30: the readout
+    /// tags it YOU). Returns the words without the quotes, or nil.
+    public static func spoken(_ headline: String) -> String? {
+        guard headline.count >= 2, headline.hasPrefix("“"), headline.hasSuffix("”") else { return nil }
+        return String(headline.dropFirst().dropLast())
+    }
+
+    /// "ctrl+option+d" -> "⌃ ⌥ D", "option+space" -> "⌥ Space": the way
+    /// macOS menus write shortcuts (#30, Settings). Display only; config.json
+    /// keeps the words.
+    public static func keyLabel(_ description: String) -> String {
+        let glyphs = ["ctrl": "⌃", "control": "⌃", "option": "⌥", "opt": "⌥", "alt": "⌥",
+                      "shift": "⇧", "cmd": "⌘", "command": "⌘"]
+        return description.split(separator: "+").map { part -> String in
+            let p = part.lowercased()
+            if let g = glyphs[p] { return g }
+            return p.count == 1 ? p.uppercased() : p.prefix(1).uppercased() + p.dropFirst()
+        }.joined(separator: " ")
+    }
+
     /// The About box version line, e.g. "Version 0.1.0 (a9fca4b)", from
     /// Info.plist: CFBundleShortVersionString (numeric release) and
     /// ZSQGitDescription (git describe), both written by bundle.sh. An

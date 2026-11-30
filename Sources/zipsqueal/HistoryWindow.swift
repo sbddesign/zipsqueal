@@ -2,8 +2,9 @@ import AppKit
 import ZipsquealCore
 
 /// History… (#23): recent transcripts, newest first, each with a Copy
-/// button, plus Copy all and Clear. Styled like the readout card: dark HUD
-/// material, a coloured caption per entry.
+/// button, plus Copy all and Clear. Styled like the readout card (#30):
+/// solid graphite, never glass, so the meta line's contrast doesn't depend
+/// on the desktop behind it. Each entry is a numbered transcript line.
 ///
 /// Unlike the readout it is a normal window you click into, so it activates
 /// zipsqueal. When it closes, zipsqueal hides so focus returns to the app
@@ -18,7 +19,9 @@ final class HistoryWindow: NSObject, NSWindowDelegate {
     private let clear = NSButton(title: "Clear", target: nil, action: nil)
 
     static let width: CGFloat = 460
-    static let rowPad: CGFloat = 12
+    static let rowPad: CGFloat = 14
+    static let footerHeight: CGFloat = 46
+    static let titleHeight: CGFloat = 28
 
     init(store: HistoryStore) {
         self.store = store
@@ -49,25 +52,24 @@ final class HistoryWindow: NSObject, NSWindowDelegate {
         // The scroller (when shown) takes width from the clip view.
         let visible = scroll?.contentSize.width ?? Self.width
         let width = visible - 2 * Self.rowPad
-        var y: CGFloat = Self.rowPad
-        let entries = store.visibleEntries.reversed()
+        var y: CGFloat = 0
+        let entries = Array(store.visibleEntries.reversed())
         if store.limit == 0 {
             y = addNote("History is off. Set \"historyLimit\" in the config file to keep recent transcripts.", y, width)
         } else if entries.isEmpty {
             y = addNote("Nothing yet. What you dictate or say as a command shows up here.", y, width)
         }
         for (i, e) in entries.enumerated() {
-            let row = HistoryRow(entry: e, width: width) { [weak self] in
+            let row = HistoryRow(entry: e, number: entries.count - i, width: visible) { [weak self] in
                 // Re-checked at click time: history may have been turned off.
                 guard let self, self.store.canCopy else { return }
                 self.copy(e.text)
             }
-            row.setAccessibilityLabel("Transcript \(i + 1)")
-            row.frame.origin = NSPoint(x: Self.rowPad, y: y)
+            row.frame.origin = NSPoint(x: 0, y: y)
             list.addSubview(row)
-            y += row.frame.height + 8
+            y += row.frame.height
         }
-        list.frame = NSRect(x: 0, y: 0, width: visible, height: max(y + Self.rowPad - 8, window.contentView!.bounds.height - 44))
+        list.frame = NSRect(x: 0, y: 0, width: visible, height: max(y, window.contentView!.bounds.height - Self.footerHeight - Self.titleHeight))
         copyAll.isEnabled = store.canCopy
         // A failed delete leaves Clear on, so it doubles as Retry.
         clear.isEnabled = store.canCopy || store.fileError != nil
@@ -79,19 +81,19 @@ final class HistoryWindow: NSObject, NSWindowDelegate {
         } else {
             footer.stringValue = store.limit == 0 ? "History off"
                 : "\(store.visibleEntries.count) of \(store.limit) kept · on this Mac only"
-            footer.textColor = NSColor.white.withAlphaComponent(0.5)
+            footer.textColor = Theme.meta
             footer.toolTip = nil
         }
     }
 
     private func addNote(_ s: String, _ y: CGFloat, _ width: CGFloat) -> CGFloat {
         let t = NSTextField(wrappingLabelWithString: s)
-        t.textColor = NSColor.white.withAlphaComponent(0.6)
+        t.textColor = Theme.body
         t.font = .systemFont(ofSize: 12.5)
         let h = t.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: .greatestFiniteMagnitude)).height ?? 18
-        t.frame = NSRect(x: Self.rowPad, y: y + 8, width: width, height: ceil(h))
+        t.frame = NSRect(x: Self.rowPad, y: y + 14, width: width, height: ceil(h))
         list.addSubview(t)
-        return y + 8 + ceil(h) + 8
+        return y + 14 + ceil(h) + 14
     }
 
     private func copy(_ text: String) {
@@ -132,31 +134,39 @@ final class HistoryWindow: NSObject, NSWindowDelegate {
                          backing: .buffered, defer: false)
         w.title = "Zipsqueal History"
         w.titlebarAppearsTransparent = true
-        w.appearance = NSAppearance(named: .vibrantDark)
+        w.appearance = NSAppearance(named: .darkAqua)
+        w.backgroundColor = Theme.graphite
         w.isReleasedWhenClosed = false
         w.minSize = NSSize(width: Self.width, height: 240)
         w.maxSize = NSSize(width: Self.width, height: 4000)
         w.delegate = self
         w.center()
 
-        let bg = NSVisualEffectView(frame: w.contentView!.bounds)
-        bg.material = .hudWindow
-        bg.blendingMode = .behindWindow
-        bg.state = .active
+        let bg = GraphiteView(frame: w.contentView!.bounds)
         bg.autoresizingMask = [.width, .height]
         w.contentView = bg
 
-        let scroll = NSScrollView(frame: NSRect(x: 0, y: 44, width: Self.width, height: bg.bounds.height - 44 - 28))
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: Self.footerHeight, width: Self.width,
+                                                height: bg.bounds.height - Self.footerHeight - Self.titleHeight))
         scroll.autoresizingMask = [.width, .height]
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
+        scroll.scrollerStyle = .overlay
         scroll.documentView = list
         self.scroll = scroll
         bg.addSubview(scroll)
 
+        // A hairline over the footer, like the rows'.
+        let line = NSBox(frame: NSRect(x: 0, y: Self.footerHeight - 1, width: Self.width, height: 1))
+        line.boxType = .custom
+        line.borderWidth = 0
+        line.fillColor = Theme.rule
+        line.autoresizingMask = [.width, .maxYMargin]
+        bg.addSubview(line)
+
         footer.font = .systemFont(ofSize: 11)
-        footer.textColor = NSColor.white.withAlphaComponent(0.5)
-        footer.frame = NSRect(x: Self.rowPad + 2, y: 14, width: Self.width - 196 - Self.rowPad - 10, height: 16)
+        footer.textColor = Theme.meta
+        footer.frame = NSRect(x: Self.rowPad, y: 15, width: Self.width - 196 - Self.rowPad - 6, height: 16)
         footer.lineBreakMode = .byTruncatingMiddle
         bg.addSubview(footer)
         for (b, sel, x) in [(clear, #selector(clearAction), Self.width - 196), (copyAll, #selector(copyAllAction), Self.width - 100)] {
@@ -164,19 +174,37 @@ final class HistoryWindow: NSObject, NSWindowDelegate {
             b.action = sel
             b.bezelStyle = .rounded
             b.controlSize = .small
-            b.frame = NSRect(x: x, y: 10, width: 88, height: 24)
+            b.frame = NSRect(x: x, y: 11, width: 88, height: 24)
             bg.addSubview(b)
         }
+        copyAll.bezelColor = Theme.indigo
         return w
     }
+}
+
+/// Solid graphite content view. A plain view (not the window's background
+/// alone) so the off-screen screenshot renders the same ground.
+final class GraphiteView: NSView {
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layer?.backgroundColor = Theme.graphite.cgColor
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
 }
 
 final class FlippedView: NSView {
     override var isFlipped: Bool { true }
 }
 
-/// One transcript: "● DICTATION · 10:42 · Hermes", the text (selectable),
-/// and a Copy button.
+/// One transcript, as a numbered line of a transcript:
+///
+///     7  ■ DONE · Today 11:12 · Brave               Copy
+///        YOU  Select issues.
+///
+/// The gutter number counts from the oldest kept entry. The meta line is
+/// ZSQ's voice: the state mark and word, when, and in which app.
 final class HistoryRow: NSView {
     private let onCopy: () -> Void
     private let button = NSButton(title: "Copy", target: nil, action: nil)
@@ -191,32 +219,41 @@ final class HistoryRow: NSView {
         return f
     }()
 
-    init(entry e: HistoryEntry, width: CGFloat, onCopy: @escaping () -> Void) {
+    static let gutter: CGFloat = 36
+    static let tagColumn: CGFloat = 34
+
+    init(entry e: HistoryEntry, number: Int, width: CGFloat, onCopy: @escaping () -> Void) {
         self.onCopy = onCopy
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: 60))
-        wantsLayer = true
-        layer?.cornerRadius = 10
-        layer?.backgroundColor = NSColor.white.withAlphaComponent(0.06).cgColor
-        layer?.borderWidth = 0.5
-        layer?.borderColor = NSColor.white.withAlphaComponent(0.10).cgColor
-
         let pad: CGFloat = 12
+        let trailing: CGFloat = 14
         let state = ReadoutState(rawValue: e.state) ?? .info
-        let color = ReadoutView.color(state)
+        let color = Theme.color(state)
+        let dictation = e.mode == "dictation"
 
-        let dot = NSView(frame: NSRect(x: pad, y: pad + 3.5, width: 7, height: 7))
-        dot.wantsLayer = true
-        dot.layer?.cornerRadius = 3.5
-        dot.layer?.backgroundColor = color.cgColor
-        addSubview(dot)
+        let right = NSMutableParagraphStyle()
+        right.alignment = .right
+        let num = NSTextField(labelWithAttributedString: NSAttributedString(
+            string: String(number), attributes: [.font: Theme.mono(10), .foregroundColor: Theme.gutter, .paragraphStyle: right]))
+        num.frame = NSRect(x: 0, y: pad + 1, width: Self.gutter - 12, height: 14)
+        num.setAccessibilityElement(false)
+        addSubview(num)
 
-        let parts = [e.mode.uppercased(), Self.timeFormat.string(from: e.time), e.app].compactMap { $0 }
-        let caption = NSTextField(labelWithAttributedString: NSAttributedString(
-            string: parts.joined(separator: " · "),
-            attributes: [.font: NSFont.systemFont(ofSize: 10, weight: .semibold),
-                         .foregroundColor: color, .kern: 0.6]))
+        let x0 = Self.gutter
+        let mark = StateMark(size: 7)
+        mark.state = state
+        mark.frame = NSRect(x: x0, y: pad + 4, width: 7, height: 7)
+        addSubview(mark)
+
+        let meta = NSMutableAttributedString(attributedString: Theme.caption(state.caption, color: color, size: 10))
+        let rest = [Self.timeFormat.string(from: e.time), e.app].compactMap { $0 }
+        meta.append(NSAttributedString(string: " · " + rest.joined(separator: " · "),
+                                       attributes: [.font: Theme.mono(10), .foregroundColor: Theme.meta]))
+        let caption = NSTextField(labelWithAttributedString: meta)
+        caption.lineBreakMode = .byTruncatingTail
         caption.sizeToFit()
-        caption.frame.origin = NSPoint(x: pad + 12, y: pad)
+        caption.frame = NSRect(x: x0 + 13, y: pad, width: min(caption.frame.width, width - x0 - 13 - 70 - trailing),
+                               height: caption.frame.height)
         addSubview(caption)
 
         button.title = "Copy"
@@ -225,24 +262,37 @@ final class HistoryRow: NSView {
         button.bezelStyle = .rounded
         button.controlSize = .small
         button.font = .systemFont(ofSize: 11)
-        button.frame = NSRect(x: width - pad - 60, y: pad - 5, width: 60, height: 22)
+        button.frame = NSRect(x: width - trailing - 60, y: pad - 5, width: 60, height: 22)
         button.setAccessibilityLabel("Copy this transcript")
         addSubview(button)
 
+        let tag = Theme.tag(dictation ? "DICT" : "YOU", color: Theme.lilac)
+        tag.sizeToFit()
+        addSubview(tag)
+
         let text = NSTextField(wrappingLabelWithString: e.text)
         text.isSelectable = true
-        text.font = .systemFont(ofSize: 13, weight: e.mode == "dictation" ? .regular : .medium)
-        text.textColor = .white
-        let inner = width - 2 * pad
+        text.font = .systemFont(ofSize: 13, weight: dictation ? .regular : .medium)
+        text.textColor = Theme.ink
+        let tx = x0 + Self.tagColumn
+        let inner = width - tx - trailing
         let h = text.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: inner, height: .greatestFiniteMagnitude)).height ?? 18
-        let top = pad + caption.frame.height + 6
-        text.frame = NSRect(x: pad, y: top, width: inner, height: ceil(h))
+        let top = pad + caption.frame.height + 7
+        text.frame = NSRect(x: tx, y: top, width: inner, height: ceil(h))
+        tag.frame.origin = NSPoint(x: x0, y: top + (text.font!.ascender - Theme.mono(9.5).ascender) + 1)
         addSubview(text)
 
-        frame.size.height = ceil(top + h + pad)
+        frame.size.height = ceil(top + h + pad + 2)
+        setAccessibilityLabel("\(number). \(dictation ? "Dictation" : "Command"), \(state.caption.lowercased()), \(rest.joined(separator: ", "))")
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
+
+    override func draw(_ dirtyRect: NSRect) {
+        // Hairline under each line.
+        Theme.rule.setFill()
+        NSRect(x: 0, y: bounds.maxY - 1, width: bounds.width, height: 1).fill()
+    }
 
     @objc private func copyEntry() {
         onCopy()

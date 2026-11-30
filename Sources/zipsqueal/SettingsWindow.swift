@@ -24,7 +24,9 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         let keyButton = NSButton(title: "", target: nil, action: nil)
         let modePopup = NSPopUpButton(frame: .zero, pullsDown: false)
         let seconds = NSTextField(string: "")
-        let secondsLabel = NSTextField(labelWithString: "s max")
+        let secondsLabel = NSTextField(labelWithString: "seconds")
+        /// The "Stop after" row: only shown in press-to-start mode.
+        var secondsRow: NSGridRow?
         var recording = false
 
         init(title: String, keys: HotkeySpec) {
@@ -42,7 +44,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
         func set(_ keys: HotkeySpec, _ mode: HotkeyMode) {
             self.keys = keys
-            keyButton.title = keys.description
+            showKeys()
             switch mode {
             case .hold:
                 modePopup.selectItem(at: 0)
@@ -54,17 +56,23 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             updateEnabled()
         }
 
+        func showKeys() {
+            keyButton.title = Theme.keyLabel(keys.description)
+            keyButton.toolTip = keys.description
+            keyButton.setAccessibilityValue(keys.description)
+        }
+
         func updateEnabled() {
             let toggle = modePopup.indexOfSelectedItem == 1
             seconds.isEnabled = toggle
-            secondsLabel.textColor = toggle ? .labelColor : .disabledControlTextColor
+            secondsRow?.isHidden = !toggle
         }
     }
 
     init(store: ConfigStore, onClose: @escaping () -> Void) {
         self.store = store
         self.onClose = onClose
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 250),
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400),
                           styleMask: [.titled, .closable], backing: .buffered, defer: true)
         super.init()
         window.title = "Zipsqueal Settings"
@@ -73,55 +81,164 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         build()
     }
 
+    /// Layout (#30): a header, one box per key with its own label column,
+    /// then the hint, the message line and the buttons. Everything is Auto
+    /// Layout with 28 pt margins and the window sizes itself to fit, so
+    /// longer labels or a larger text size grow the window instead of
+    /// clipping at its edges.
     private func build() {
-        let grid = NSGridView()
-        grid.rowSpacing = 10
-        grid.columnSpacing = 10
-        for (i, title) in ["Command key", "Dictation key"].enumerated() {
+        let header = NSStackView()
+        header.orientation = .horizontal
+        header.alignment = .centerY
+        header.spacing = 12
+        if let icon = NSApp.applicationIconImage, Bundle.main.path(forResource: "AppIcon", ofType: "icns") != nil {
+            let iv = NSImageView(image: icon)
+            iv.widthAnchor.constraint(equalToConstant: 36).isActive = true
+            iv.heightAnchor.constraint(equalToConstant: 36).isActive = true
+            header.addArrangedSubview(iv)
+        }
+        let title = NSTextField(labelWithString: "Push-to-talk keys")
+        title.font = .systemFont(ofSize: 15, weight: .semibold)
+        let subtitle = NSTextField(wrappingLabelWithString: "zipsqueal’s hotkeys are paused while this window is open.")
+        subtitle.font = .systemFont(ofSize: 12)
+        subtitle.textColor = .secondaryLabelColor
+        subtitle.preferredMaxLayoutWidth = 480
+        let titles = NSStackView(views: [title, subtitle])
+        titles.orientation = .vertical
+        titles.alignment = .leading
+        titles.spacing = 2
+        header.addArrangedSubview(titles)
+
+        var boxes: [NSView] = []
+        for (i, (title, tag)) in [("Command key", "ZSQ"), ("Dictation key", "YOU")].enumerated() {
             let row = Row(title: title, keys: i == 0 ? .default : .defaultDictation)
             row.keyButton.target = self
             row.keyButton.action = #selector(recordKey(_:))
             row.keyButton.tag = i
             row.keyButton.bezelStyle = .rounded
+            row.keyButton.font = Theme.mono(12.5, .medium)
+            row.keyButton.setAccessibilityLabel(title)
             row.modePopup.target = self
             row.modePopup.action = #selector(modeChanged(_:))
-            row.seconds.widthAnchor.constraint(equalToConstant: 48).isActive = true
+            row.seconds.widthAnchor.constraint(equalToConstant: 52).isActive = true
+            row.seconds.alignment = .right
+            row.seconds.setAccessibilityLabel("\(title): stop after this many seconds")
             row.keyButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 150).isActive = true
-            grid.addRow(with: [NSTextField(labelWithString: title + ":"), row.keyButton, row.modePopup, row.seconds, row.secondsLabel])
+
+            let help = NSTextField(labelWithString: "Click, then press the new keys")
+            help.font = .systemFont(ofSize: 11)
+            help.textColor = .secondaryLabelColor
+            let keyLine = NSStackView(views: [row.keyButton, help])
+            keyLine.spacing = 10
+            let secondsLine = NSStackView(views: [row.seconds, row.secondsLabel])
+            secondsLine.spacing = 8
+
+            let grid = NSGridView(views: [
+                [label("Shortcut"), keyLine],
+                [label("Mode"), row.modePopup],
+                [label("Stop after"), secondsLine],
+            ])
+            grid.rowSpacing = 10
+            grid.columnSpacing = 12
+            grid.column(at: 0).xPlacement = .trailing
+            grid.column(at: 0).width = 84
+            grid.rowAlignment = .firstBaseline
+            row.secondsRow = grid.row(at: 2)
+
+            let heading = Self.heading(tag: tag, title: title)
+            let inner = NSStackView(views: [heading, grid])
+            inner.orientation = .vertical
+            inner.alignment = .leading
+            inner.spacing = 12
+            inner.edgeInsets = NSEdgeInsets(top: 14, left: 16, bottom: 16, right: 16)
+
+            let box = GroupBox(content: inner)
+            boxes.append(box)
             rows.append(row)
+            row.showKeys()
+            row.updateEnabled()
         }
+
+        message.font = .systemFont(ofSize: 12)
         message.textColor = .secondaryLabelColor
-        message.preferredMaxLayoutWidth = 520
         saveButton.target = self
         saveButton.action = #selector(save)
         saveButton.keyEquivalent = "\r"
+        saveButton.bezelColor = Theme.indigo
         let cancel = NSButton(title: "Close", target: self, action: #selector(closeWindow))
         cancel.keyEquivalent = "\u{1b}"
-        let buttons = NSStackView(views: [cancel, saveButton])
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(.init(1), for: .horizontal)
+        let buttons = NSStackView(views: [spacer, cancel, saveButton])
         buttons.orientation = .horizontal
-        let hint = NSTextField(wrappingLabelWithString: "Click a key field, then press the new combination (it needs at least one modifier). Zipsqueal's hotkeys are paused while this window is open. Saving rewrites config.json with sorted keys; everything else in it is kept.")
+        buttons.alignment = .centerY
+        buttons.spacing = 10
+
+        let hint = NSTextField(wrappingLabelWithString: "Each key needs at least one of ⌃ ⌥ ⇧ ⌘. Saving rewrites config.json with sorted keys; everything else in it is kept.")
         hint.font = .systemFont(ofSize: 11)
         hint.textColor = .secondaryLabelColor
-        hint.preferredMaxLayoutWidth = 520
-        let stack = NSStackView(views: [grid, hint, message, buttons])
+
+        let stack = NSStackView(views: [header] + boxes + [hint, message, buttons])
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 14
-        stack.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 20, right: 20)
-        buttons.setHuggingPriority(.defaultLow, for: .horizontal)
+        stack.spacing = 12
+        stack.setCustomSpacing(18, after: header)
+        stack.setCustomSpacing(16, after: message)
+        stack.edgeInsets = NSEdgeInsets(top: 12, left: 28, bottom: 24, right: 28)
+        for v in boxes + [hint, message, buttons] {
+            v.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -56).isActive = true
+        }
+        // Wide enough for the longest mode title; taller text grows it.
+        stack.widthAnchor.constraint(greaterThanOrEqualToConstant: 600).isActive = true
         window.contentView = stack
+        fitWindow()
+    }
+
+    private func label(_ s: String) -> NSTextField {
+        NSTextField(labelWithString: s)
+    }
+
+    /// "ZSQ  Command key": the speaker tag, then the group's name.
+    private static func heading(tag: String, title: String) -> NSTextField {
+        let t = NSMutableAttributedString(string: tag + "  ", attributes: [
+            .font: Theme.mono(10, .semibold), .foregroundColor: Theme.indigoText, .baselineOffset: 0.5])
+        t.append(NSAttributedString(string: title, attributes: [
+            .font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.labelColor]))
+        let f = NSTextField(labelWithAttributedString: t)
+        f.setAccessibilityLabel(title)
+        return f
+    }
+
+    /// Resizes the window to its content (rows can appear and disappear).
+    private func fitWindow() {
+        guard let v = window.contentView else { return }
+        v.layoutSubtreeIfNeeded()
+        let size = v.fittingSize
+        var f = window.frame
+        let content = window.frameRect(forContentRect: NSRect(origin: .zero, size: size))
+        f.origin.y += f.height - content.height
+        f.size = content.size
+        window.setFrame(f, display: window.isVisible)
     }
 
     // MARK: lifecycle
 
     func show(overrides: (HotkeySpec?, HotkeySpec?)) {
+        prepare(overrides: overrides)
+        NSApp.activate(ignoringOtherApps: true)
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    /// Loads the file into the window without showing it (also used to
+    /// draw the window off screen for screenshots).
+    @discardableResult
+    func prepare(overrides: (HotkeySpec?, HotkeySpec?) = (nil, nil)) -> NSWindow {
         loadFromFile()
         if overrides.0 != nil || overrides.1 != nil {
             note("Note: --hotkey / --dictation-hotkey were given on the command line; they win over this file until relaunch.", error: false)
         }
-        NSApp.activate(ignoringOtherApps: true)
-        window.center()
-        window.makeKeyAndOrderFront(nil)
+        return window
     }
 
     /// Reads the file and the stamp it is checked against on save.
@@ -132,6 +249,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         case let .success(c):
             rows[0].set(c.commandHotkey, c.commandMode)
             rows[1].set(c.dictationHotkey, c.dictationMode)
+            fitWindow()
             saveButton.isEnabled = true
             note("", error: false)
         case let .failure(e):
@@ -180,12 +298,13 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         keyMonitor = nil
         for r in rows {
             r.recording = false
-            r.keyButton.title = r.keys.description
+            r.showKeys()
         }
     }
 
     @objc private func modeChanged(_ sender: NSPopUpButton) {
         rows.forEach { $0.updateEnabled() }
+        fitWindow()
     }
 
     private func checkClash() {
@@ -198,7 +317,9 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
     private func note(_ s: String, error: Bool) {
         message.stringValue = s
-        message.textColor = error ? .systemRed : .secondaryLabelColor
+        message.textColor = error ? Theme.lightColor(.error) : .secondaryLabelColor
+        message.isHidden = s.isEmpty
+        fitWindow()
     }
 
     // MARK: save
@@ -234,5 +355,37 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
                 note("Couldn't save: \(why)", error: true)
             }
         }
+    }
+}
+
+/// Settings' rounded group: a filled, hairlined box around one key's
+/// controls, pinned to its content with Auto Layout (NSBox sizes its
+/// content view with springs, so a stack inside it collapses).
+final class GroupBox: NSView {
+    init(content: NSView) {
+        super.init(frame: .zero)
+        wantsLayer = true
+        content.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(content)
+        NSLayoutConstraint.activate([
+            content.leadingAnchor.constraint(equalTo: leadingAnchor),
+            content.trailingAnchor.constraint(equalTo: trailingAnchor),
+            content.topAnchor.constraint(equalTo: topAnchor),
+            content.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override var wantsUpdateLayer: Bool { true }
+
+    override func updateLayer() {
+        // Dynamic colours resolve against this view's appearance.
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = Theme.groupFill.cgColor
+            layer?.borderColor = Theme.groupLine.cgColor
+        }
+        layer?.cornerRadius = 10
+        layer?.borderWidth = 0.5
     }
 }

@@ -4,8 +4,7 @@ import ZipsquealCore
 /// Floating readout in the top right corner. It never becomes key or main
 /// and ignores the mouse, so the app you are talking to keeps focus.
 ///
-/// Layout: a dark HUD card with a coloured state caption ("● LISTENING"),
-/// the first line of the text large, and the rest small and monospaced.
+/// Layout: see `ReadoutView`.
 final class ReadoutPanel {
     static let width: CGFloat = 420
 
@@ -47,57 +46,53 @@ final class ReadoutPanel {
 
 /// The readout's content. A plain view (not a window) so it can also be
 /// drawn off screen for screenshots.
-final class ReadoutView: NSVisualEffectView {
-    private let dot = NSView()
+///
+/// Layout (#30): a solid graphite card. A caption row with the state mark
+/// and word; then, for a transcript, two speaker lines: YOU (what whisper
+/// heard, large) and ZSQ (what zipsqueal did, mono). Any other readout
+/// (status, errors) shows its first line large and the rest small, untagged.
+final class ReadoutView: NSView {
+    private let mark = StateMark(size: 8)
     private let caption = NSTextField(labelWithString: "")
+    private let youTag = Theme.tag("YOU", color: Theme.lilac)
+    private let zsqTag = Theme.tag("ZSQ", color: Theme.meta)
     private let headline = NSTextField(wrappingLabelWithString: "")
     private let detail = NSTextField(wrappingLabelWithString: "")
 
     private let pad: CGFloat = 14
-    private let gap: CGFloat = 4
+    private let gap: CGFloat = 5
+    /// Width of the speaker-tag column.
+    private let tagColumn: CGFloat = 34
 
     init() {
         super.init(frame: NSRect(x: 0, y: 0, width: ReadoutPanel.width, height: 64))
-        material = .hudWindow
-        blendingMode = .behindWindow
-        state = .active
-        appearance = NSAppearance(named: .vibrantDark)
+        appearance = NSAppearance(named: .darkAqua)
         wantsLayer = true
+        layer?.backgroundColor = Theme.graphite.cgColor
         layer?.cornerRadius = 12
         layer?.masksToBounds = true
         layer?.borderWidth = 0.5
-        layer?.borderColor = NSColor.white.withAlphaComponent(0.12).cgColor
+        layer?.borderColor = NSColor.white.withAlphaComponent(0.10).cgColor
 
-        dot.wantsLayer = true
-        dot.layer?.cornerRadius = 3.5
-        caption.font = .systemFont(ofSize: 10, weight: .semibold)
-        headline.font = .systemFont(ofSize: 13.5, weight: .medium)
-        headline.textColor = .white
+        headline.font = .systemFont(ofSize: 15, weight: .semibold)
+        headline.textColor = Theme.ink
         headline.maximumNumberOfLines = 3
         headline.lineBreakMode = .byWordWrapping
         headline.cell?.truncatesLastVisibleLine = true
-        detail.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-        detail.textColor = NSColor.white.withAlphaComponent(0.66)
+        detail.font = Theme.mono(11.5)
+        detail.textColor = Theme.body
         detail.maximumNumberOfLines = 4
         detail.lineBreakMode = .byWordWrapping
         detail.cell?.truncatesLastVisibleLine = true
-        for v in [dot, caption, headline, detail] { addSubview(v) }
+        for v in [mark, caption, youTag, zsqTag, headline, detail] { addSubview(v) }
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
     override var isFlipped: Bool { true }
 
-    static func color(_ s: ReadoutState) -> NSColor {
-        switch s {
-        case .info: NSColor.white.withAlphaComponent(0.55)
-        case .listening: NSColor(srgbRed: 0.53, green: 0.51, blue: 1.0, alpha: 1) // the icon's indigo, lifted for dark
-        case .working: .systemYellow
-        case .done: .systemGreen
-        case .refused: .systemOrange
-        case .error: .systemRed
-        }
-    }
+    /// Kept for callers that colour by state (History's footer).
+    static func color(_ s: ReadoutState) -> NSColor { Theme.color(s) }
 
     /// Wrapped height, capped at the field's line limit.
     private static func height(of field: NSTextField, width: CGFloat) -> CGFloat {
@@ -110,36 +105,45 @@ final class ReadoutView: NSVisualEffectView {
     /// Lays out for `text` and returns the size the card needs.
     @discardableResult
     func update(text: String, state s: ReadoutState, width: CGFloat) -> NSSize {
-        let color = Self.color(s)
-        dot.layer?.backgroundColor = color.cgColor
-        caption.attributedStringValue = NSAttributedString(string: s.caption, attributes: [
-            .font: NSFont.systemFont(ofSize: 10, weight: .semibold),
-            .foregroundColor: color,
-            .kern: 0.8,
-        ])
+        let color = Theme.color(s)
+        mark.state = s
+        caption.attributedStringValue = Theme.caption(s.caption, color: color)
         let parts = Readout.split(text)
-        headline.stringValue = parts.headline
+        let spoken = Theme.spoken(parts.headline)
+        headline.stringValue = spoken ?? parts.headline
+        // A transcript's first line is what you said: medium, like speech.
+        // Status lines are zipsqueal talking: semibold.
+        headline.font = .systemFont(ofSize: 15, weight: spoken != nil ? .medium : .semibold)
         detail.stringValue = parts.detail ?? ""
         detail.isHidden = parts.detail == nil
+        youTag.isHidden = spoken == nil
+        zsqTag.isHidden = spoken == nil || detail.isHidden
+        setAccessibilityLabel(spoken.map { "You said \($0). \(parts.detail ?? "")" } ?? text)
 
-        let inner = width - pad * 2
-        var y = pad
+        let indent = spoken != nil ? tagColumn : 0
+        let inner = width - pad * 2 - indent
+        var y = pad - 1
         caption.sizeToFit()
-        dot.frame = NSRect(x: pad, y: y + (caption.frame.height - 7) / 2, width: 7, height: 7)
-        caption.frame.origin = NSPoint(x: pad + 12, y: y)
+        mark.frame = NSRect(x: pad, y: y + (caption.frame.height - 8) / 2, width: 8, height: 8)
+        caption.frame.origin = NSPoint(x: pad + 14, y: y)
         y += caption.frame.height + gap
 
         headline.preferredMaxLayoutWidth = inner
-        let hh = Self.height(of: headline, width: inner)
-        headline.frame = NSRect(x: pad, y: y, width: inner, height: ceil(hh))
-        y += ceil(hh)
+        let hh = ceil(Self.height(of: headline, width: inner))
+        headline.frame = NSRect(x: pad + indent, y: y, width: inner, height: hh)
+        // Tags sit on the first line's baseline.
+        youTag.sizeToFit()
+        youTag.frame.origin = NSPoint(x: pad, y: y + (headline.font!.ascender - Theme.mono(9.5).ascender) + 1)
+        y += hh
 
         if !detail.isHidden {
-            y += gap
+            y += gap - 1
             detail.preferredMaxLayoutWidth = inner
-            let dh = Self.height(of: detail, width: inner)
-            detail.frame = NSRect(x: pad, y: y, width: inner, height: ceil(dh))
-            y += ceil(dh)
+            let dh = ceil(Self.height(of: detail, width: inner))
+            detail.frame = NSRect(x: pad + indent, y: y, width: inner, height: dh)
+            zsqTag.sizeToFit()
+            zsqTag.frame.origin = NSPoint(x: pad, y: y + (detail.font!.ascender - Theme.mono(9.5).ascender) + 1)
+            y += dh
         }
         let size = NSSize(width: width, height: ceil(y + pad))
         setFrameSize(size)
