@@ -1,0 +1,386 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>zipsqueal #30 directions</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+  .board { width: 1860px; height: 1120px; padding: 44px 48px; display: grid;
+    grid-template-columns: 330px 620px 400px 300px; gap: 0 36px; position: relative; overflow: hidden; }
+  .board h1 { grid-column: 1 / -1; font-size: 30px; font-weight: 700; letter-spacing: -0.02em; margin-bottom: 4px; }
+  .board .thesis { grid-column: 1 / -1; font-size: 15px; line-height: 1.45; max-width: 1100px; margin-bottom: 30px; }
+  .lbl { font-size: 11.5px; font-weight: 600; margin: 0 0 10px; opacity: .72; }
+  .col { display: flex; flex-direction: column; gap: 26px; min-width: 0; }
+
+  /* desktop wallpaper-ish stage behind windows so translucency questions are honest */
+  .stage { border-radius: 14px; padding: 18px; }
+
+  /* mac window chrome */
+  .win { border-radius: 14px; overflow: hidden; box-shadow: 0 18px 40px rgba(0,0,0,.28), 0 0 0 .5px rgba(0,0,0,.25); }
+  .titlebar { height: 38px; display: flex; align-items: center; padding: 0 14px; gap: 8px; font-size: 13px; font-weight: 600; }
+  .tl { width: 12px; height: 12px; border-radius: 50%; }
+  .tl.r { background: #ff5f57; } .tl.y { background: #febc2e; } .tl.g { background: #28c840; }
+  .tl.off { background: #d4d4d8; }
+  .titlebar .t { margin-left: 12px; }
+
+  /* ---------- Settings (light, native) ---------- */
+  .settings { width: 600px; background: #f6f6f8; color: #1d1d1f; }
+  .settings .titlebar { background: #f6f6f8; }
+  .settings .body { padding: 10px 28px 24px; }
+  .shead { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
+  .shead .n { font-size: 15px; font-weight: 650; }
+  .shead .s { font-size: 12px; color: #6b6880; }
+  .form { display: grid; grid-template-columns: 112px 1fr; gap: 12px 14px; align-items: center; }
+  .form .k { text-align: right; font-size: 13px; color: #1d1d1f; }
+  .form .row { display: flex; gap: 10px; align-items: center; }
+  .group { background: #fff; border-radius: 10px; padding: 14px 16px; box-shadow: 0 0 0 .5px rgba(0,0,0,.12); margin-bottom: 12px; }
+  .gtitle { font-size: 12px; font-weight: 600; color: #3c3a48; margin-bottom: 10px; display:flex; gap:8px; align-items:center; }
+  .rec { min-width: 150px; height: 26px; border-radius: 7px; background: #fff; box-shadow: 0 0 0 .5px rgba(0,0,0,.22), 0 1px 1px rgba(0,0,0,.06);
+    display: flex; align-items: center; justify-content: center; gap: 4px; font-size: 13px; }
+  .cap { min-width: 22px; height: 19px; padding: 0 5px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center;
+    font-size: 11.5px; font-weight: 600; }
+  .pop { height: 26px; border-radius: 7px; background: #fff; box-shadow: 0 0 0 .5px rgba(0,0,0,.22), 0 1px 1px rgba(0,0,0,.06);
+    padding: 0 30px 0 10px; display: flex; align-items: center; font-size: 13px; position: relative; }
+  .pop::after { content: ""; position: absolute; right: 9px; top: 9px; width: 6px; height: 6px; border-right: 1.6px solid #555; border-bottom: 1.6px solid #555; transform: rotate(45deg); }
+  .num { width: 52px; height: 24px; border-radius: 6px; background: #fff; box-shadow: inset 0 0 0 .5px rgba(0,0,0,.25); display: flex; align-items: center; padding: 0 8px; font-size: 13px; }
+  .sub { font-size: 13px; color: #1d1d1f; }
+  .hint { font-size: 11.5px; line-height: 1.45; color: #6b6880; margin: 6px 0 14px; max-width: 520px; }
+  .foot { display: flex; align-items: center; gap: 10px; }
+  .foot .msg { flex: 1; font-size: 12px; display:flex; gap:7px; align-items:center; }
+  .btn { height: 26px; padding: 0 16px; border-radius: 7px; font-size: 13px; display: flex; align-items: center; background: #fff; box-shadow: 0 0 0 .5px rgba(0,0,0,.22), 0 1px 1px rgba(0,0,0,.06); }
+  .btn.p { color: #fff; box-shadow: none; font-weight: 500; }
+
+  /* ---------- fake app with number hints ---------- */
+  .app { width: 600px; background: #fff; color: #1f2328; }
+  .app .titlebar { background: #ececef; font-weight: 500; color: #555; }
+  .gh { padding: 14px 18px 18px; position: relative; }
+  .tabs { display: flex; gap: 22px; font-size: 13px; border-bottom: 1px solid #d8dee4; padding-bottom: 10px; margin-bottom: 12px; position: relative; }
+  .tabs span { position: relative; }
+  .tabs .on { font-weight: 600; }
+  .tabs .on::after { content:""; position:absolute; left:-4px; right:-4px; bottom:-11px; height:2px; background:#fd8c73; }
+  .issue { display:flex; align-items:center; gap:10px; padding: 9px 0; border-bottom: 1px solid #eef0f2; font-size: 13px; position: relative; }
+  .issue .o { width: 12px; height: 12px; border-radius: 50%; border: 2px solid #1a7f37; flex: none; }
+  .issue .ti { font-weight: 600; }
+  .issue .m { color: #59636e; font-size: 11.5px; margin-left: auto; }
+  .ghbtn { display:inline-flex; height:26px; padding:0 10px; align-items:center; border-radius:6px; background:#f6f8fa; box-shadow: inset 0 0 0 1px #d1d9e0; font-size:12px; font-weight:600; position: relative; }
+  .ghrow { display:flex; gap:8px; margin-bottom: 12px; align-items:center; }
+  .search { flex:1; height:26px; border-radius:6px; box-shadow: inset 0 0 0 1px #d1d9e0; font-size:12px; color:#59636e; display:flex; align-items:center; padding:0 10px; position: relative; }
+  .h { position: absolute; z-index: 5; }
+
+  /* ---------- readout ---------- */
+  .ro { width: 400px; border-radius: 12px; padding: 13px 15px 14px; }
+  .roc { display: flex; align-items: center; gap: 7px; font-size: 10px; font-weight: 650; letter-spacing: .08em; margin-bottom: 5px; }
+
+  /* ---------- history ---------- */
+  .hist { width: 300px; height: 812px; display: flex; flex-direction: column; }
+  .hist .list { flex: 1; overflow: hidden; }
+  .hist .hf { height: 46px; display: flex; align-items: center; gap: 8px; padding: 0 14px; font-size: 11px; }
+  .sbtn { height: 22px; padding: 0 10px; border-radius: 6px; font-size: 11.5px; display:flex; align-items:center; }
+
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; }
+  .chip { width: 64px; }
+  .chip i { display: block; height: 40px; border-radius: 8px; box-shadow: inset 0 0 0 .5px rgba(0,0,0,.15); margin-bottom: 5px; }
+  .chip b { display:block; font-size: 10.5px; font-weight: 600; }
+  .chip s { display:block; font-size: 10px; text-decoration: none; opacity: .7; font-family: ui-monospace, monospace; }
+  .mbar { height: 26px; border-radius: 7px; display: flex; align-items: center; justify-content: flex-end; gap: 14px; padding: 0 12px; font-size: 12.5px; font-weight: 500; }
+  .note { font-size: 12px; line-height: 1.5; }
+  .note b { font-weight: 650; }
+  .must { font-size: 11.5px; line-height: 1.5; padding: 10px 12px; border-radius: 9px; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+const D = new URLSearchParams(location.search).get('d') || 'A';
+
+// ---- logo pieces -------------------------------------------------------
+const BUBBLE = 'M300 250 H724 a96 96 0 0 1 96 96 V630 a96 96 0 0 1 -96 96 H480 L340 830 L370 726 H300 a96 96 0 0 1 -96 -96 V346 a96 96 0 0 1 96 -96 Z';
+function icon(size, v) {
+  let inner;
+  if (v === 'C') {
+    // the Z as a three-leg course: start triangle, two controls, finish double ring
+    inner = `<path d="${BUBBLE}" fill="#fbfaff"/>
+      <polyline points="395,372 629,372 395,604 629,604" fill="none" stroke="#7a22d6" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="629" cy="372" r="46" fill="#fbfaff" stroke="#7a22d6" stroke-width="22"/>
+      <circle cx="395" cy="604" r="46" fill="#fbfaff" stroke="#7a22d6" stroke-width="22"/>
+      <path d="M395 312 L452 410 L338 410 Z" fill="#fbfaff" stroke="#7a22d6" stroke-width="22" stroke-linejoin="round"/>
+      <circle cx="629" cy="604" r="58" fill="#fbfaff" stroke="#7a22d6" stroke-width="20"/>
+      <circle cx="629" cy="604" r="28" fill="none" stroke="#7a22d6" stroke-width="18"/>`;
+  } else if (v === 'B') {
+    inner = `<path d="M276 270 H748 a52 52 0 0 1 52 52 V650 a52 52 0 0 1 -52 52 H500 L352 812 L380 702 H276 a52 52 0 0 1 -52 -52 V322 a52 52 0 0 1 52 -52 Z" fill="#0b0b0f"/>
+      <polyline points="395,380 629,380 395,592 629,592" fill="none" stroke="#fff" stroke-width="62" stroke-linecap="round" stroke-linejoin="round"/>`;
+  } else {
+    inner = `<path d="${BUBBLE}" fill="#fbfaff"/>
+      <polyline points="395,372 629,372 395,604 629,604" fill="none" stroke="#5a52ff" stroke-width="62" stroke-linecap="round" stroke-linejoin="round"/>`;
+  }
+  return `<svg width="${size}" height="${size}" viewBox="100 100 824 824"><defs><linearGradient id="bg${v}${size}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4b6bff"/><stop offset="1" stop-color="#8a3dff"/></linearGradient></defs>
+    <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg${v}${size})"/>${inner}</svg>`;
+}
+function glyph(color, v) {
+  const z = v === 'C'
+    ? `<polyline points="6.3,5.3 11.7,5.3 6.3,10.7 11.7,10.7" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>`
+    : `<polyline points="6.3,5.3 11.7,5.3 6.3,10.7 11.7,10.7" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>`;
+  return `<svg width="18" height="18" viewBox="0 0 18 18"><defs><mask id="m${color.replace('#','')}" maskUnits="userSpaceOnUse" x="0" y="0" width="18" height="18"><rect width="18" height="18" fill="#fff"/>${z}</mask></defs>
+  <path mask="url(#m${color.replace('#','')})" fill="${color}" d="M3.6 2.2h10.8a2 2 0 0 1 2 2v6.6a2 2 0 0 1-2 2H8.6l-3.6 3 .8-3H3.6a2 2 0 0 1-2-2V4.2a2 2 0 0 1 2-2z"/></svg>`;
+}
+
+// ---- data (from the owner's 11-30 session; app names real, text plausible) ----
+const H = [
+  { mode: 'command', said: 'Next.', did: 'focus didn’t move past “Pin”', state: 'refused', app: 'Brave', t: '11:13:04', ms: '0.31 s' },
+  { mode: 'command', said: 'Select issues.', did: 'focused “Issues” tab', state: 'done', app: 'Brave', t: '11:12:58', ms: '0.21 s' },
+  { mode: 'dictation', said: 'Next week we ship the settings fix and the new look.', did: 'typed 52 characters', state: 'done', app: 'Buzz', t: '11:11:40', ms: '0.94 s' },
+  { mode: 'command', said: 'Activate.', did: 'pressed “Artifacts”', state: 'done', app: 'Hermes', t: '11:09:31', ms: '0.18 s' },
+  { mode: 'command', said: 'Unfocus.', did: 'already unfocused', state: 'refused', app: 'Hermes', t: '11:08:52', ms: '0.12 s' },
+  { mode: 'command', said: 'Pick infinite video.', did: 'no command starts with “pick infinite”', state: 'error', app: 'Brave', t: '11:07:50', ms: '0.40 s' },
+  { mode: 'command', said: 'Type hello world.', did: 'typed “Hello World”', state: 'done', app: 'Hermes', t: '11:06:12', ms: '0.22 s' },
+];
+
+// ---- direction definitions ----------------------------------------------
+const DIRS = {
+A: {
+  name: 'A · Transcript',
+  thesis: 'Every surface reads as a two-voice record: <b>you</b> said, <b>zsq</b> did. Speaker tags and a line-number gutter, borrowed from a stenographer’s transcript, make each pop-up answer “what did it hear, and what did it do?” at a glance. State is a printed mark (filled, open, struck) as well as a colour, so it never relies on colour alone.',
+  bg: '#e9e8ef', fg: '#15131f', accent: '#5a52ff',
+  chips: [['Ink', '#15131f'], ['Graphite', '#1b1a22'], ['Indigo', '#5a52ff'], ['Lilac', '#a9a6ff'], ['Done', '#7ee0a0'], ['Nothing', '#ffb35c'], ['Problem', '#ff7a7a']],
+  type: 'SF Pro for words people said. SF Mono only for things that are measured: tags, line numbers, times, seconds.',
+  raises: ['From a ruled reference page: states are printed marks, not just colours.', 'From the darkroom record: times and seconds in tabular figures, so columns of numbers line up.'],
+},
+B: {
+  name: 'B · Captions',
+  thesis: 'zipsqueal already writes subtitles (Whisper even hallucinates “Subs by…” credits), so let it look like a caption track: what you said in large white type on a solid black block, and what happened set like an SDH note in brackets, <i>[pressed “Artifacts”]</i>. The most familiar of the three: it reads instantly, and it is close to macOS Live Captions.',
+  bg: '#e6e6e9', fg: '#0b0b0f', accent: '#5a52ff',
+  chips: [['Caption black', '#0b0b0f'], ['White', '#ffffff'], ['Indigo', '#5a52ff'], ['Grey note', '#a7a7b3'], ['Done', '#7ee0a0'], ['Nothing', '#ffd75e'], ['Problem', '#ff7a7a']],
+  type: 'SF Pro Semibold for captions (larger than today: 15–17 pt). Italic SF Pro for bracketed notes. SF Mono for timecodes.',
+  raises: ['From the metro tiles: one solid ground, zero glass. The caption block is the whole look.'],
+},
+C: {
+  name: 'C · Overprint',
+  thesis: 'zipsqueal is the violet layer printed on top of whatever app you are driving, the way an orienteering course is overprinted in purple on a map. Number badges become violet control rings beside each target, so they never cover the label you are trying to read. History is the course you ran: numbered controls joined by a line, filled when punched. The logo’s Z becomes a three-leg course: start triangle, two controls, finish ring.',
+  bg: '#ecebf0', fg: '#16141c', accent: '#7a22d6',
+  chips: [['Course violet', '#7a22d6'], ['Violet on dark', '#c79bff'], ['Map ink', '#16141c'], ['Contour grey', '#8f8aa3'], ['Done', '#7ee0a0'], ['Nothing', '#ffb35c'], ['Problem', '#ff7a7a']],
+  type: 'SF Pro, with condensed bold numerals (SF Pro Condensed, built in) for control numbers. SF Mono for times.',
+  raises: ['From orienteering maps: the overlay never edits the terrain. Badges sit beside targets, not on them.'],
+},
+};
+const d = DIRS[D];
+
+// state colours on dark grounds (all ≥ 6:1 on #1b1a22 / #16141c / #0b0b0f)
+const SC = { done: '#7ee0a0', refused: D === 'B' ? '#ffd75e' : '#ffb35c', error: '#ff7a7a', listening: D === 'C' ? '#c79bff' : '#a9a6ff' };
+const WORD = { done: 'DONE', refused: 'NOTHING DONE', error: 'PROBLEM', listening: 'LISTENING' };
+
+function mark(state, size = 9) {
+  // A: filled square done, open square nothing done, struck square problem
+  const c = SC[state];
+  if (D === 'A') {
+    if (state === 'done') return `<i style="display:inline-block;width:${size}px;height:${size}px;background:${c};border-radius:2px;flex:none"></i>`;
+    if (state === 'refused') return `<i style="display:inline-block;width:${size}px;height:${size}px;box-shadow:inset 0 0 0 1.6px ${c};border-radius:2px;flex:none"></i>`;
+    if (state === 'listening') return `<i style="display:inline-block;width:${size}px;height:${size}px;background:${c};border-radius:50%;flex:none;box-shadow:0 0 0 3px ${c}33"></i>`;
+    return `<i style="display:inline-block;width:${size}px;height:${size}px;box-shadow:inset 0 0 0 1.6px ${c};border-radius:2px;flex:none;background:linear-gradient(135deg,transparent 44%,${c} 44% 58%,transparent 58%)"></i>`;
+  }
+  if (D === 'C') {
+    if (state === 'done') return `<i style="display:inline-block;width:${size+2}px;height:${size+2}px;border-radius:50%;background:${c};flex:none"></i>`;
+    if (state === 'refused') return `<i style="display:inline-block;width:${size+2}px;height:${size+2}px;border-radius:50%;box-shadow:inset 0 0 0 1.8px ${c};flex:none"></i>`;
+    if (state === 'listening') return `<i style="display:inline-block;width:${size+2}px;height:${size+2}px;border-radius:50%;box-shadow:inset 0 0 0 1.8px ${c},0 0 0 3px #16141c,0 0 0 4.5px ${c}88;flex:none"></i>`;
+    return `<i style="display:inline-block;width:${size+2}px;height:${size+2}px;border-radius:50%;box-shadow:inset 0 0 0 1.8px ${c};flex:none;background:linear-gradient(135deg,transparent 43%,${c} 43% 57%,transparent 57%)"></i>`;
+  }
+  return '';
+}
+
+// ---- Settings -----------------------------------------------------------
+function settings() {
+  const acc = d.accent;
+  const capStyle = D === 'B' ? 'background:#0b0b0f;color:#fff' : D === 'C' ? `background:#f3ecfb;color:${acc};box-shadow:inset 0 0 0 1px ${acc}55` : 'background:#ecebf5;color:#2b2870';
+  const caps = (ks) => ks.map(k => `<span class="cap ${D==='A'?'mono':''}" style="${capStyle}">${k}</span>`).join('');
+  const gIcon = (kind) => D === 'C'
+    ? `<i style="width:11px;height:11px;border-radius:50%;box-shadow:inset 0 0 0 2px ${acc}"></i>`
+    : D === 'A' ? `<span class="mono" style="font-size:10.5px;color:${acc};font-weight:600">${kind}</span>` : '';
+  const group = (title, kind, keys, mode, toggle) => `
+    <div class="group"><div class="gtitle">${gIcon(kind)}${title}</div>
+      <div class="form">
+        <div class="k">Shortcut</div><div class="row"><div class="rec">${caps(keys)}</div><span style="font-size:11.5px;color:#6b6880">Click, then press new keys</span></div>
+        <div class="k">Mode</div><div class="row"><div class="pop">${mode}</div></div>
+        ${toggle ? `<div class="k">Stop after</div><div class="row"><div class="num">60</div><span class="sub">seconds</span></div>` : ''}
+      </div></div>`;
+  return `<div class="win settings">
+    <div class="titlebar"><span class="tl r"></span><span class="tl y off"></span><span class="tl g off"></span></div>
+    <div class="body">
+      <div class="shead">${icon(36, D)}<div><div class="n">zipsqueal Settings</div><div class="s">Push-to-talk keys. Hotkeys are paused while this is open.</div></div></div>
+      ${group('Command key', 'ZSQ', ['⌥', 'Space'], 'Press to start, press again to stop', true)}
+      ${group('Dictation key', 'YOU', ['⌃', '⌥', 'D'], 'Hold to talk', false)}
+      <div class="hint">Saving rewrites config.json with sorted keys; everything else in it is kept.</div>
+      <div class="foot"><div class="msg" style="color:#1d6b3a">${D==='B'?'':`<i style="width:8px;height:8px;border-radius:${D==='C'?'50%':'2px'};background:#1f9d55"></i>`}Saved. New keys apply when you close this window.</div>
+        <div class="btn">Close</div><div class="btn p" style="background:${acc}">Save</div></div>
+    </div></div>`;
+}
+
+// ---- fake Brave/GitHub window with numbers --------------------------------
+function badge(n, x, y) {
+  if (D === 'C') {
+    return `<span class="h" style="left:${x}px;top:${y}px;display:flex;align-items:center;gap:3px;pointer-events:none">
+      <b style="font-family:'SF Pro Display',system-ui;font-stretch:condensed;font-weight:800;font-size:15px;color:#7a22d6;text-shadow:0 0 2px #fff,0 0 2px #fff,0 0 3px #fff">${n}</b></span>`;
+  }
+  if (D === 'B') return `<span class="h mono" style="left:${x}px;top:${y}px;background:#0b0b0f;color:#fff;font-size:11.5px;font-weight:700;padding:2px 6px;border-radius:4px;box-shadow:0 2px 6px rgba(0,0,0,.3)">${n}</span>`;
+  return `<span class="h mono" style="left:${x}px;top:${y}px;background:#5a52ff;color:#fff;font-size:11px;font-weight:700;padding:2px 5px;border-radius:3px;box-shadow:0 1px 4px rgba(40,30,160,.4)">${n}</span>`;
+}
+function ring(x, y, w, h) {
+  return D === 'C' ? `<span class="h" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;border-radius:${h/2}px;box-shadow:0 0 0 2px #7a22d6, 0 0 0 4px rgba(255,255,255,.85)"></span>` : '';
+}
+function app() {
+  // positions are hand placed for the mock
+  const C = D === 'C';
+  return `<div class="win app"><div class="titlebar"><span class="tl r"></span><span class="tl y"></span><span class="tl g"></span><span class="t">sbddesign/zipsqueal · Issues</span></div>
+   <div class="gh">
+    <div class="tabs"><span>Code</span><span class="on">Issues 6</span><span>Pull requests 2</span><span>Actions</span><span>Settings</span></div>
+    <div class="ghrow"><div class="search">is:issue state:open</div><div class="ghbtn">Labels</div><div class="ghbtn">Pin</div><div class="ghbtn" style="background:#1f883d;color:#fff;box-shadow:none">New issue</div></div>
+    <div class="issue"><span class="o"></span><span class="ti">Hands-free mode: one press, many commands</span><span class="m">#31</span></div>
+    <div class="issue"><span class="o"></span><span class="ti">Brand identity + look and feel</span><span class="m">#30</span></div>
+    <div class="issue"><span class="o"></span><span class="ti">“next” stuck on GitHub buttons</span><span class="m">#29</span></div>
+   </div></div>`;
+}
+
+// ---- readouts ---------------------------------------------------------------
+function readout(state, said, did, app, ms) {
+  if (D === 'A') {
+    const c = SC[state];
+    return `<div class="ro" style="background:#1b1a22;color:#fff;box-shadow:0 12px 28px rgba(0,0,0,.35),0 0 0 .5px rgba(255,255,255,.1) inset">
+      <div class="roc mono" style="color:${c}">${mark(state, 8)}${WORD[state]}<span style="margin-left:auto;color:#9b97b8;letter-spacing:0;font-weight:500">${app}${ms ? ' · ' + ms : ''}</span></div>
+      <div style="display:grid;grid-template-columns:34px 1fr;row-gap:4px;align-items:baseline">
+        <span class="mono" style="font-size:10.5px;color:#a9a6ff;font-weight:600">YOU</span><span style="font-size:15px;font-weight:550">${said}</span>
+        ${did ? `<span class="mono" style="font-size:10.5px;color:#9b97b8;font-weight:600">ZSQ</span><span style="font-size:13px;color:#d9d7e6">${did}</span>` : ''}
+      </div></div>`;
+  }
+  if (D === 'B') {
+    const c = SC[state];
+    return `<div class="ro" style="background:#0b0b0f;color:#fff;border-radius:6px;padding:12px 16px 13px;box-shadow:0 10px 24px rgba(0,0,0,.35)">
+      <div style="font-size:17px;font-weight:600;line-height:1.3;letter-spacing:-.005em">${said}</div>
+      ${did ? `<div style="font-size:13px;font-style:italic;color:#a7a7b3;margin-top:5px">[<span style="color:${c};font-style:normal;font-weight:650;font-size:11px;letter-spacing:.06em">${WORD[state]}</span> ${did} · ${app}]</div>`
+            : `<div style="font-size:13px;font-style:italic;color:${c};margin-top:5px">[listening · ${app}]</div>`}
+    </div>`;
+  }
+  const c = SC[state];
+  return `<div class="ro" style="background:#16141c;color:#fff;box-shadow:0 12px 28px rgba(0,0,0,.35),0 0 0 1px #7a22d6 inset">
+    <div style="display:flex;gap:12px;align-items:flex-start">
+      <div style="display:flex;flex-direction:column;align-items:center;gap:4px;padding-top:3px">${mark(state, 12)}</div>
+      <div style="flex:1;min-width:0"><div style="font-size:15px;font-weight:600">${said}</div>
+      ${did ? `<div style="font-size:13px;color:#d9d7e6;margin-top:3px">${did}</div>` : ''}
+      <div style="font-size:11px;color:${c};margin-top:6px;font-weight:600;letter-spacing:.06em">${WORD[state]}<span style="color:#8f8aa3;letter-spacing:0;font-weight:500"> · ${app}${ms ? ' · ' + ms : ''}</span></div></div>
+    </div></div>`;
+}
+
+// ---- history ----------------------------------------------------------------
+function history() {
+  let rows = '';
+  if (D === 'A') {
+    H.forEach((e, i) => {
+      const c = SC[e.state];
+      rows += `<div style="display:grid;grid-template-columns:22px 1fr;column-gap:8px;padding:11px 14px 11px 8px;border-bottom:1px solid #2a2833">
+        <span class="mono" style="font-size:10px;color:#6f6b86;text-align:right;padding-top:2px">${H.length - i}</span>
+        <div>
+          <div class="mono" style="display:flex;gap:6px;align-items:center;font-size:10.5px;color:#9b97b8">${mark(e.state, 7)}<span style="color:${c};font-weight:600">${WORD[e.state]}</span>· ${e.t.slice(0,5)} · ${e.app}<span style="margin-left:auto;color:#a9a6ff">Copy</span></div>
+          <div style="display:grid;grid-template-columns:28px 1fr;margin-top:6px;row-gap:3px;align-items:baseline">
+            <span class="mono" style="font-size:9.5px;color:#a9a6ff;font-weight:600">${e.mode==='dictation'?'DICT':'YOU'}</span><span style="font-size:13px;color:#fff;font-weight:${e.mode==='dictation'?400:550}">${e.said}</span>
+            <span class="mono" style="font-size:9.5px;color:#9b97b8;font-weight:600">ZSQ</span><span style="font-size:12px;color:#c9c6d8">${e.did}</span>
+          </div></div></div>`;
+    });
+    return `<div class="win hist" style="background:#1b1a22;color:#fff">
+      <div class="titlebar" style="background:#1b1a22;color:#d9d7e6"><span class="tl r"></span><span class="tl y off" style="background:#3a3845"></span><span class="tl g"></span><span class="t">History</span></div>
+      <div class="mono" style="font-size:10px;color:#9b97b8;padding:6px 14px 8px 38px;border-bottom:1px solid #2a2833;font-weight:600">TODAY</div>
+      <div class="list">${rows}</div>
+      <div class="hf" style="border-top:1px solid #2a2833;color:#9b97b8"><span style="flex:1">34 of 200 kept · this Mac only</span><span class="sbtn" style="background:#2a2833;color:#fff">Clear</span><span class="sbtn" style="background:#5a52ff;color:#fff">Copy all</span></div></div>`;
+  }
+  if (D === 'B') {
+    H.forEach((e) => {
+      const c = SC[e.state];
+      rows += `<div style="padding:12px 14px 12px;border-bottom:1px solid #1d1d24">
+        <div class="mono" style="font-size:10.5px;color:#a7a7b3;display:flex;gap:8px"><span>${e.t}</span><span>${e.app}</span><span style="margin-left:auto;color:#fff;font-family:-apple-system,system-ui;font-weight:500">Copy</span></div>
+        <div style="font-size:${e.mode==='dictation'?14:15}px;font-weight:${e.mode==='dictation'?400:600};margin-top:5px;line-height:1.3">${e.said}</div>
+        <div style="font-size:12px;font-style:italic;color:#a7a7b3;margin-top:4px">[<span style="color:${c};font-style:normal;font-weight:650;font-size:10px;letter-spacing:.06em">${WORD[e.state]}</span> ${e.did}]</div></div>`;
+    });
+    return `<div class="win hist" style="background:#0b0b0f;color:#fff">
+      <div class="titlebar" style="background:#0b0b0f;color:#e5e5ea"><span class="tl r"></span><span class="tl y off" style="background:#2a2a30"></span><span class="tl g"></span><span class="t">History</span></div>
+      <div class="list">${rows}</div>
+      <div class="hf" style="border-top:1px solid #1d1d24;color:#a7a7b3"><span style="flex:1">34 of 200 kept · this Mac only</span><span class="sbtn" style="background:#22222a;color:#fff">Clear</span><span class="sbtn" style="background:#5a52ff;color:#fff">Copy all</span></div></div>`;
+  }
+  H.forEach((e, i) => {
+    const c = SC[e.state];
+    const last = i === H.length - 1;
+    rows += `<div style="display:grid;grid-template-columns:30px 1fr;column-gap:8px;padding:0 14px 0 10px;position:relative">
+      <div style="position:relative;display:flex;flex-direction:column;align-items:center">
+        <span style="font-family:system-ui;font-stretch:condensed;font-weight:800;font-size:12px;color:#c79bff;margin-top:13px">${H.length - i}</span>
+        <span style="margin-top:4px">${mark(e.state, 10)}</span>
+        ${last ? '' : '<span style="flex:1;width:1.5px;background:#7a22d6;margin-top:4px"></span>'}
+      </div>
+      <div style="padding:12px 0 14px;border-bottom:${last?'none':'1px solid #24212d'}">
+        <div style="font-size:${e.mode==='dictation'?13:14}px;font-weight:${e.mode==='dictation'?400:600};line-height:1.3">${e.said}</div>
+        <div style="font-size:12px;color:#d9d7e6;margin-top:3px">${e.did}</div>
+        <div style="font-size:10.5px;margin-top:5px;display:flex;gap:6px"><span style="color:${c};font-weight:650;letter-spacing:.06em">${WORD[e.state]}</span><span style="color:#8f8aa3">${e.app} · ${e.t.slice(0,5)}${e.mode==='dictation'?' · dictation':''}</span><span style="margin-left:auto;color:#c79bff;font-weight:500">Copy</span></div>
+      </div></div>`;
+  });
+  return `<div class="win hist" style="background:#16141c;color:#fff">
+    <div class="titlebar" style="background:#16141c;color:#d9d7e6"><span class="tl r"></span><span class="tl y off" style="background:#33303d"></span><span class="tl g"></span><span class="t">History</span></div>
+    <div class="list">${rows}</div>
+    <div class="hf" style="border-top:1px solid #24212d;color:#8f8aa3"><span style="flex:1">34 of 200 kept · this Mac only</span><span class="sbtn" style="background:#24212d;color:#fff">Clear</span><span class="sbtn" style="background:#7a22d6;color:#fff">Copy all</span></div></div>`;
+}
+
+// ---- brand column -------------------------------------------------------------
+function wordmark() {
+  const col = D === 'C' ? '#16141c' : D === 'B' ? '#0b0b0f' : '#15131f';
+  return `<div style="font-size:34px;font-weight:700;letter-spacing:-.035em;color:${col}">zipsqueal</div>`;
+}
+function brand() {
+  return `<div class="col">
+    <div><div class="lbl">Logo</div>
+      <div style="display:flex;gap:18px;align-items:center">${icon(128, D)}<div>${wordmark()}<div style="font-size:12px;opacity:.7;margin-top:2px">${D==='A'?'Icon unchanged. Wordmark added.':D==='B'?'Bubble becomes a caption block.':'The Z becomes a three-leg course.'}</div></div></div></div>
+    <div><div class="lbl">Menu bar (unchanged template glyph)</div>
+      <div class="mbar" style="background:#f2f1f6;color:#111;box-shadow:inset 0 0 0 .5px rgba(0,0,0,.1)">${glyph('#111', D)}<span>Mon 30 Nov 11:13</span></div>
+      <div class="mbar" style="background:#26252c;color:#eee;margin-top:6px">${glyph('#eee', D)}<span>Mon 30 Nov 11:13</span></div></div>
+    <div><div class="lbl">Palette</div><div class="chips">${d.chips.map(([n, h]) => `<div class="chip"><i style="background:${h}"></i><b>${n}</b><s>${h}</s></div>`).join('')}</div></div>
+    <div><div class="lbl">Type</div><div class="note">${d.type}</div></div>
+    <div><div class="lbl">Kept from the other directions</div><div class="note">${d.raises.map(r => '· ' + r).join('<br>')}</div></div>
+    <div class="must" style="background:#fff;box-shadow:inset 0 0 0 .5px rgba(0,0,0,.12)"><b>Fixed in every direction.</b> Settings: 28 pt margins, labels in their own right-aligned column, one key per group, “Stop after 60 seconds” only when it applies; it grows with text size instead of clipping. History: solid dark ground, no glass, and every meta line ≥ 5.5:1 (was ~1.6:1 green on grey).</div>
+  </div>`;
+}
+
+document.getElementById('root').innerHTML = `
+<div class="board" style="background:${d.bg};color:${d.fg}">
+  <h1>zipsqueal · ${d.name}</h1>
+  <div class="thesis">${d.thesis}</div>
+  ${brand()}
+  <div class="col"><div><div class="lbl">Settings (light mode)</div>${settings()}</div>
+    <div><div class="lbl">“show numbers” over Brave</div>${app()}</div></div>
+  <div class="col"><div><div class="lbl">Readout, top right (4 states)</div>
+      <div style="display:flex;flex-direction:column;gap:12px">
+      ${readout('listening', 'select issues', '', 'Brave', '')}
+      ${readout('done', 'Select issues.', D==='B'?'focused “Issues” tab':'focused “Issues” tab', 'Brave', '0.21 s')}
+      ${readout('refused', 'Next.', 'focus didn’t move past “Pin”', 'Brave', '0.31 s')}
+      ${readout('error', 'Pick infinite video.', 'no command starts with “pick infinite”. Try “click Infinite Video”', 'Brave', '0.40 s')}
+      </div></div>
+  </div>
+  <div class="col"><div><div class="lbl">History (dark, solid)</div>${history()}</div></div>
+</div>`;
+
+// place numbers from measured element boxes
+(function () {
+  const gh = document.querySelector('.gh');
+  const base = gh.getBoundingClientRect();
+  const targets = [...gh.querySelectorAll('.tabs span, .search, .ghbtn, .issue .ti')];
+  let html = '';
+  targets.forEach((el, i) => {
+    const r = el.getBoundingClientRect();
+    const x = r.left - base.left, y = r.top - base.top, w = r.width, h = r.height;
+    const n = i + 1;
+    if (D === 'C') {
+      const pad = 4;
+      html += ring(x - pad, y - pad + 0.5, w + pad * 2, h + pad * 2 - 1);
+      html += `<span class="h" style="left:${x - pad - (n > 9 ? 17 : 10)}px;top:${y - 13}px;font-family:system-ui;font-stretch:condensed;font-weight:800;font-size:14px;color:#7a22d6;text-shadow:0 0 2px #fff,0 0 2px #fff,0 0 3px #fff,0 0 3px #fff">${n}</span>`;
+    } else {
+      html += badge(n, x - 9, y - 11);
+    }
+  });
+  gh.insertAdjacentHTML('beforeend', html);
+})();
+</script>
+</body>
+</html>

@@ -28,6 +28,26 @@ extension Readout {
         return (String(text[..<nl]), rest.isEmpty ? nil : rest)
     }
 
+    /// A headline is a transcript when `render` quoted it (#30: the readout
+    /// tags it YOU). Returns the words without the quotes, or nil.
+    public static func spoken(_ headline: String) -> String? {
+        guard headline.count >= 2, headline.hasPrefix("“"), headline.hasSuffix("”") else { return nil }
+        return String(headline.dropFirst().dropLast())
+    }
+
+    /// "ctrl+option+d" -> "⌃ ⌥ D", "option+space" -> "⌥ Space": the way
+    /// macOS menus write shortcuts (#30, Settings). Display only; config.json
+    /// keeps the words.
+    public static func keyLabel(_ description: String) -> String {
+        let glyphs = ["ctrl": "⌃", "control": "⌃", "option": "⌥", "opt": "⌥", "alt": "⌥",
+                      "shift": "⇧", "cmd": "⌘", "command": "⌘"]
+        return description.split(separator: "+").map { part -> String in
+            let p = part.lowercased()
+            if let g = glyphs[p] { return g }
+            return p.count == 1 ? p.uppercased() : p.prefix(1).uppercased() + p.dropFirst()
+        }.joined(separator: " ")
+    }
+
     /// The About box version line, e.g. "Version 0.1.0 (a9fca4b)", from
     /// Info.plist: CFBundleShortVersionString (numeric release) and
     /// ZSQGitDescription (git describe), both written by bundle.sh. An
@@ -60,15 +80,20 @@ public enum Readout {
     /// The readout line for a finished utterance. Skipped audio and filtered
     /// transcripts never show their text: whisper invents phantom URLs and
     /// credits from noise, and those are not something the user said.
-    public static func render(_ r: ActionRecord) -> (text: String, state: ReadoutState) {
+    /// `voiceThreshold` is shown beside the detector's score when a
+    /// recording is rejected as no speech.
+    public static func render(_ r: ActionRecord, voiceThreshold: Double? = nil) -> (text: String, state: ReadoutState) {
         if r.result.hasPrefix("skipped: cancelled") {
             return ("Cancelled: recording discarded", .refused)
         }
         // A recording the voice detector rejected: say so, with the score,
         // so quiet speech that was wrongly dropped is visible (#33).
         if r.result.hasPrefix("skipped: audio noSpeech") {
-            let score = r.voiceScore.map { String(format: " (voice %.2f)", $0) } ?? ""
-            return ("No speech heard\(score). Nothing done.", .info)
+            // #36: nothing was done on purpose, so it reads as NOTHING DONE
+            // (open square), with the numbers on the detail line.
+            let parts = [r.voiceScore.map { String(format: "voice %.2f", $0) },
+                         voiceThreshold.map { String(format: "threshold %.2g", $0) }].compactMap { $0 }
+            return (parts.isEmpty ? "No speech heard" : "No speech heard\n" + parts.joined(separator: " · "), .refused)
         }
         if r.result.hasPrefix("skipped") || r.command == "empty" {
             return ("(ignored noise)", .info)

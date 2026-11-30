@@ -89,8 +89,8 @@ struct HintSet {
     }
 }
 
-/// Click-through, non-activating overlay with one number badge per hint,
-/// drawn over the front window. Main thread only.
+/// Click-through, non-activating overlay with one number badge per hint
+/// (`HintBadge`), drawn over the front window. Main thread only.
 final class HintOverlay {
     private var panel: NSPanel?
     private(set) var pid: pid_t?
@@ -115,19 +115,14 @@ final class HintOverlay {
         p.hasShadow = false
         let content = NSView(frame: NSRect(x: 0, y: 0, width: wf.width, height: wf.height))
         for it in hints.items {
-            let badge = NSTextField(labelWithString: String(it.number))
-            badge.font = .monospacedDigitSystemFont(ofSize: 11, weight: .bold)
-            badge.textColor = .black
-            badge.backgroundColor = NSColor.systemYellow.withAlphaComponent(0.92)
-            badge.drawsBackground = true
-            badge.alignment = .center
-            badge.sizeToFit()
-            var size = badge.frame.size
-            size.width += 6
-            // Top-left corner of the element, in the panel's flipped-back coordinates.
-            let x = it.frame.x - wf.x
-            let yTop = it.frame.y - wf.y
-            badge.frame = NSRect(x: max(0, x), y: max(0, wf.height - yTop - size.height),
+            let badge = HintBadge.make(it.number)
+            let size = badge.frame.size
+            // Just above and left of the element's top-left corner, so the
+            // label stays readable; clamped inside the window.
+            let x = it.frame.x - wf.x + HintBadge.offset.x
+            let yTop = it.frame.y - wf.y + HintBadge.offset.y
+            badge.frame = NSRect(x: min(max(0, x), wf.width - size.width),
+                                 y: min(max(0, wf.height - yTop - size.height), wf.height - size.height),
                                  width: size.width, height: size.height)
             content.addSubview(badge)
         }

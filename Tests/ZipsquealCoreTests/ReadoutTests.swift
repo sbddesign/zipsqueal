@@ -6,6 +6,22 @@ final class ReadoutTests: XCTestCase {
         ActionRecord(time: Date(), transcript: transcript, command: command, result: result)
     }
 
+    func testSpokenHeadlineIsOnlyAQuotedTranscript() {
+        let r = ActionRecord(time: Date(), transcript: "Select issues.", command: "select", result: "ok")
+        let head = Readout.split(Readout.render(r).text).headline
+        XCTAssertEqual(Readout.spoken(head), "Select issues.")
+        XCTAssertNil(Readout.spoken("Transcribing…"))
+        XCTAssertNil(Readout.spoken("“unterminated"))
+        XCTAssertNil(Readout.spoken("“"))
+    }
+
+    func testKeyLabelUsesMenuGlyphs() {
+        XCTAssertEqual(Readout.keyLabel("ctrl+option+d"), "⌃ ⌥ D")
+        XCTAssertEqual(Readout.keyLabel("option+space"), "⌥ Space")
+        XCTAssertEqual(Readout.keyLabel("cmd+shift+f5"), "⌘ ⇧ F5")
+        XCTAssertEqual(Readout.keyLabel(HotkeySpec.defaultDictation.description), "⌃ ⌥ D")
+    }
+
     func testPhantomTranscriptsAreNeverShown() {
         // Owner run 2: these were skipped but still displayed.
         for (t, res) in [("Subs by www.zeoranger.co.uk", "skipped: audio tooShort"),
@@ -22,11 +38,14 @@ final class ReadoutTests: XCTestCase {
         // #33: wrongly dropped quiet speech must be visible, the phantom text must not.
         var r = rec("you", "empty", "skipped: audio noSpeech")
         r.voiceScore = 0.12
-        let out = Readout.render(r)
-        XCTAssertEqual(out.text, "No speech heard (voice 0.12). Nothing done.")
+        let out = Readout.render(r, voiceThreshold: 0.5)
+        XCTAssertEqual(out.text, "No speech heard\nvoice 0.12 · threshold 0.5")
+        XCTAssertEqual(out.state, .refused, "#36: nothing done on purpose")
+        XCTAssertNil(Readout.spoken(Readout.split(out.text).headline), "not tagged YOU: it isn't a transcript")
         XCTAssertFalse(out.text.contains("you"))
+        XCTAssertEqual(Readout.render(r).text, "No speech heard\nvoice 0.12")
         r.voiceScore = nil
-        XCTAssertEqual(Readout.render(r).text, "No speech heard. Nothing done.")
+        XCTAssertEqual(Readout.render(r).text, "No speech heard")
     }
 
     func testVoiceCancelShowsCancelled() {
