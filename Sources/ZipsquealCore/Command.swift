@@ -20,6 +20,9 @@ public enum Command: Equatable, Sendable {
     case showNumbers
     /// "hide numbers".
     case hideNumbers
+    /// "about zipsqueal": open the About panel (#19: the only way in when
+    /// the menu bar item is hidden, e.g. behind the notch).
+    case about
     /// "pick 12": press (or focus) the element with that hint number.
     case pick(Int)
     /// A user macro from the config file, by index into `Config.commands`.

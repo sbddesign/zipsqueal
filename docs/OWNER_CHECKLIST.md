@@ -145,7 +145,7 @@ scripts/summarize-log.py --since <the time you noted>
 
 - [ ] **P1** The menu bar shows the Z bubble icon, not `zsq`. Switch System Settings → Appearance between Light and Dark: the icon stays readable in both.
 - [ ] **P2** Hold the command key: a ● appears next to the icon (✎ for dictation, … while transcribing).
-- [ ] **P3** Menu → **About Zipsqueal** opens a window with the icon, "Version <commit or tag> (<build>)", the one-line description, "MIT License" and a repository link.
+- [ ] **P3** Menu → **About Zipsqueal**, saying **"about zipsqueal"**, and opening `build/Zipsqueal.app` again while it runs each open a window with the icon, "Version <commit or tag> (<build>)", the one-line description, "MIT License" and a repository link.
 - [ ] **P4** The readout card shows a coloured label: LISTENING (indigo), WORKING (yellow), DONE (green), NOTHING DONE (orange), PROBLEM (red). Long messages wrap instead of being cut off.
 - [ ] **P5** While the readout is up, keep typing in the app you were using: it never takes focus, and clicks pass through it.
 - [ ] **P6** Finder shows the icon on `build/Zipsqueal.app`.

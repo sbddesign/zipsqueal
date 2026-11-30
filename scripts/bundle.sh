@@ -15,7 +15,7 @@ rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Frameworks" "$app/Contents/Resources"
 cp "$bin/zipsqueal" "$app/Contents/MacOS/zipsqueal"
 # Icons are generated from assets/*.svg by scripts/make-icons.sh and committed.
-cp assets/AppIcon.icns assets/menubar.pdf "$app/Contents/Resources/"
+cp assets/AppIcon.icns "$app/Contents/Resources/"
 
 # Versions. CFBundleShortVersionString must be three period-separated
 # integers (Apple). It is the vX.Y.Z tag on HEAD when there is one, else the

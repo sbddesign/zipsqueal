@@ -46,7 +46,7 @@ extension Command {
     /// or posts key events.
     public var needsAccessibility: Bool {
         switch self {
-        case .switchTo, .hideNumbers, .empty, .noMatch: false
+        case .switchTo, .hideNumbers, .about, .empty, .noMatch: false
         default: true
         }
     }

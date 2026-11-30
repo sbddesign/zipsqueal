@@ -19,6 +19,8 @@ usage:
       Transcribe a file with the local model and time it (no mic, no AX).
   zipsqueal parse <text>
       Show how a transcript parses, with the config file.
+  zipsqueal icon-check
+      Draw the menu bar icon and count its opaque pixels. Exit 1 if blank.
   zipsqueal config path | init | check [file]
       path:  print the config file's location
       init:  write the default config file (never overwrites)
@@ -76,6 +78,10 @@ case "config":
     args.removeFirst()
     exit(ConfigCLI.run(args))
 
+case "icon-check":
+    let n = MenuBarIcon.image().map(MenuBarIcon.opaquePixels) ?? 0
+    print("menu bar icon: \(n) opaque pixels of 1296 at 2x\(n == 0 ? " (BLANK: the menu bar would show zsq text)" : "")")
+    exit(n > 0 ? 0 : 1)
 case "parse":
     args.removeFirst()
     let cfg: Config
