@@ -134,6 +134,19 @@ Settings and toggle mode (about 5 min):
 | T5 | set "max" to 5 s, start a toggle recording and wait | after 5 s: "Stopped at the time limit", then it transcribes |
 | T6 | open Settings, edit config.json in a text editor and save, then press Save in Settings | an alert says the file changed, and your editor's change is still in the file |
 
+Focus navigation (about 5 min; no per-app setup):
+
+| # | Do | Expect |
+|---|---|---|
+| F1 | in Brave on a page with a menu: "select notifications" (or any visible link/button) | the readout says `ok (focused …)` and the page shows a focus ring on it; nothing is clicked |
+| F2 | "next", then "previous", then "next 3" | focus moves forward and back like Tab / Shift-Tab; the readout names each new element ("moved 3 of 3: now …") |
+| F3 | "activate" | the focused element is pressed |
+| F4 | in Buzz's activity list: select a conversation, then "next" / "previous" | the selection moves through the list (arrow keys). Note whether it does, and what the readout said |
+| F5 | click into a multi-line message box (Buzz, Hermes) or a terminal (cmux), say "next" | refused: `focus is in a text area; say "unfocus" first, or "next field"`, and no tab character is typed |
+| F6 | "next 5" in a spot where focus stops moving after a couple of steps | `moved N of 5 (focus didn't move)` |
+
+Mark per app (Brave, Buzz, Signal, Obsidian, Hermes, cmux) whether next/previous moved focus, so the coverage report can record it.
+
 Two safety checks. Run them once, in any app with text fields. Use something disposable, like two new TextEdit documents side by side:
 
 | # | Do | Expect |

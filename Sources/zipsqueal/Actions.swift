@@ -48,6 +48,12 @@ enum Actions {
             unfocus(snapshot, &r)
         case let .noMatch(text):
             r.result = "no-match: nothing done" + hint(for: text, snapshot)
+        case let .select(label):
+            select(label, snapshot, &r)
+        case let .moveFocus(forward, count):
+            moveFocus(forward: forward, count: count, snapshot, &r)
+        case .activate:
+            activate(snapshot, &r)
         case .showNumbers, .hideNumbers, .pick, .macro, .about, .showHistory, .copyLast:
             // Handled by AppController, which owns the overlay.
             r.result = "failed: hint command reached Actions.run"
@@ -182,6 +188,11 @@ enum Actions {
 
     /// Posts a key press. With `toPID` it goes to that process only
     /// (CGEvent.postToPid), so a focus change in between can't redirect it.
+    /// A single key press (optionally with Shift) to one process.
+    static func postKeyTo(_ pid: pid_t, _ code: UInt16, shift: Bool, _ r: inout ActionRecord) {
+        postKey(CGKeyCode(code), flags: shift ? .maskShift : [], toPID: pid, &r)
+    }
+
     private static func postKey(_ code: CGKeyCode, flags: CGEventFlags = [], toPID: pid_t? = nil, _ r: inout ActionRecord) {
         let src = CGEventSource(stateID: .hidSystemState)
         for down in [true, false] {

@@ -413,7 +413,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         work.async { self.snapshot = nil }
         setBarMark(axTrusted ? "" : "⚠")
         panel.show("Cancelled: recording discarded", state: .refused)
-        log.note("recording discarded (\(mode.rawValue), toggle)")
+        log.note("recording discarded (\(mode.rawValue), \(recordingIsToggle ? "toggle" : "hold"))")
         if bindings.pending != nil { DispatchQueue.main.async { self.applyPendingHotkeys() } }
     }
 

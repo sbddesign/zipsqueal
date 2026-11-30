@@ -105,6 +105,9 @@ extension Command {
         case .copyLast: "copy-last"
         case .pick: "pick"
         case .macro: "macro"
+        case .select: "select"
+        case .moveFocus: "move-focus"
+        case .activate: "activate"
         case .empty: "empty"
         }
     }
@@ -114,6 +117,9 @@ extension Command {
         case let .switchTo(s), let .window(s), let .click(s), let .type(s), let .dictation(s), let .noMatch(s): s
         case let .pick(n): String(n)
         case let .macro(i): "#\(i)"
+        case let .select(s): s
+        case let .moveFocus(f, n): "\(f ? "next" : "previous") \(n)"
+        case .activate: nil
         case .nextField, .previousField, .escape, .unfocus, .showNumbers, .hideNumbers, .about, .showHistory, .copyLast, .empty: nil
         }
     }

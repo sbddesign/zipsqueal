@@ -27,11 +27,15 @@ public struct Config: Sendable {
     public static let maxHistoryLimit = 5000
 
     public enum Verb: String, CaseIterable, Sendable {
-        case `switch`, window, click, pick, type
+        case `switch`, window, click, pick, type, select
     }
 
     public enum Phrase: String, CaseIterable, Sendable {
         case nextField, previousField, escape, unfocus, showNumbers, hideNumbers, about, showHistory, copyLast
+        /// Move focus like Tab / Shift-Tab or the arrow keys (#26).
+        case nextItem, previousItem
+        /// AXPress the focused element (#26).
+        case activate
 
         public var command: Command {
             switch self {
@@ -44,6 +48,9 @@ public struct Config: Sendable {
             case .about: .about
             case .showHistory: .showHistory
             case .copyLast: .copyLast
+            case .nextItem: .moveFocus(forward: true, count: 1)
+            case .previousItem: .moveFocus(forward: false, count: 1)
+            case .activate: .activate
             }
         }
     }
@@ -111,6 +118,7 @@ public struct Config: Sendable {
             .click: [["click", "on"], ["click"], ["press"]],
             .pick: [["pick"], ["number"]],
             .type: [["type"]],
+            .select: [["select"]],
         ],
         phrases: [
             .nextField: [["next", "field"]],
@@ -130,6 +138,9 @@ public struct Config: Sendable {
             // must keep reaching an app aliased "history".
             .showHistory: [["show", "history"], ["history"]],
             .copyLast: [["copy", "last"], ["copy", "that"], ["copy", "the", "last", "one"]],
+            .nextItem: [["next"], ["next", "item"], ["tab"]],
+            .previousItem: [["previous"], ["previous", "item"], ["shift", "tab"]],
+            .activate: [["activate"], ["press", "that"], ["press", "it"]],
         ],
         bareAppNames: true,
         apps: [],

@@ -29,7 +29,8 @@ JSON has no comments, so every object can carry a `"note"` string, which zipsque
     "window": ["window"],
     "click":  ["click on", "click", "press"],
     "pick":   ["pick", "number"],
-    "type":   ["type"]
+    "type":   ["type"],
+    "select": ["select"]
   },
   "phrases": {
     "nextField": ["next field"],
@@ -39,6 +40,9 @@ JSON has no comments, so every object can carry a `"note"` string, which zipsque
     "showNumbers": ["show numbers", "show number", "show the numbers", "numbers", "show hints", "hints"],
     "hideNumbers": ["hide numbers", "hide number", "hide the numbers", "hide hints", "close numbers", "no numbers"],
     "about": ["about zipsqueal", "about zip squeal", "about zipsquil"],
+    "nextItem": ["next", "next item", "tab"],
+    "previousItem": ["previous", "previous item", "shift tab"],
+    "activate": ["activate", "press that", "press it"],
     "showHistory": ["show history", "history"],
     "copyLast": ["copy last", "copy that", "copy the last one"]
   },

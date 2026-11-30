@@ -27,6 +27,12 @@ public enum Command: Equatable, Sendable {
     case showHistory
     /// "copy last": put the most recent transcript on the clipboard.
     case copyLast
+    /// "select <label>": focus (and where possible select) an element without pressing it.
+    case select(label: String)
+    /// "next" / "previous [n]": Tab / Shift-Tab, or the arrow keys inside a list.
+    case moveFocus(forward: Bool, count: Int)
+    /// "activate": AXPress the focused element.
+    case activate
     /// "pick 12": press (or focus) the element with that hint number.
     case pick(Int)
     /// A user macro from the config file, by index into `Config.commands`.
@@ -82,7 +88,9 @@ public struct CommandGrammar: Sendable {
             }
             return .macro(i)
         }
-        // 3. Verbs, longest first.
+        // 3. "next 3" / "previous two" / "tab 4": a move phrase plus a count.
+        if let move = moveWithCount(words, cleaned) { return move }
+        // 4. Verbs, longest first.
         let verbs = Config.Verb.allCases
             .flatMap { v in (config.verbs[v] ?? []).map { (verb: v, words: $0) } }
             .sorted { $0.words.count > $1.words.count }
@@ -109,6 +117,10 @@ public struct CommandGrammar: Sendable {
             case .click:
                 let rest = words.dropFirst(v.words.count).joined(separator: " ")
                 return rest.isEmpty ? .empty : .click(label: rest)
+            case .select:
+                let rest = words.dropFirst(v.words.count).joined(separator: " ")
+                if rest.isEmpty { continue } // a lone "select" may be an app name
+                return .select(label: rest)
             }
         }
         // 4. A lone app name or alias.
@@ -123,6 +135,23 @@ public struct CommandGrammar: Sendable {
             }
         }
         return .noMatch(text: cleaned)
+    }
+
+    /// Most steps one "next N" takes.
+    public static let maxMoveCount = 20
+
+    func moveWithCount(_ words: [String], _ cleaned: String) -> Command? {
+        for (ph, forward) in [(Config.Phrase.nextItem, true), (.previousItem, false)] {
+            for p in config.phrases[ph] ?? [] where words.count > p.count && words.starts(with: p) {
+                var rest = Self.dropLeadingWords(p.count, from: cleaned, allowedSeparators: " ,:")
+                // "next 3 times", "previous two items"
+                rest = rest.replacingOccurrences(of: #"(?i)\s+(times|items|steps)[.!?]?$"#, with: "", options: .regularExpression)
+                guard let n = NumberWords.parseSpoken(rest), n > 0 else { continue }
+                guard n <= Self.maxMoveCount else { return .noMatch(text: cleaned) }
+                return .moveFocus(forward: forward, count: n)
+            }
+        }
+        return nil
     }
 
     /// The app an alias names, if `words` is exactly one of its aliases.
