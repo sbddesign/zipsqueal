@@ -79,10 +79,16 @@ public struct Config: Sendable {
         phrases: [
             .nextField: [["next", "field"]],
             .previousField: [["previous", "field"], ["prev", "field"], ["last", "field"]],
-            .escape: [["escape"], ["press", "escape"], ["cancel"]],
-            .unfocus: [["unfocus"], ["defocus"], ["blur"]],
-            .showNumbers: [["show", "numbers"], ["numbers"], ["show", "hints"], ["hints"]],
-            .hideNumbers: [["hide", "numbers"], ["hide", "hints"], ["close", "numbers"], ["no", "numbers"]],
+            // Whisper's usual mishearings of short commands are listed too
+            // (#21: owner run, "unfocus" came back as "unfocused").
+            .escape: [["escape"], ["escaped"], ["press", "escape"], ["escape", "key"],
+                      ["cancel"], ["canceled"], ["cancelled"]],
+            .unfocus: [["unfocus"], ["unfocused"], ["un", "focus"], ["on", "focus"],
+                       ["defocus"], ["defocused"], ["de", "focus"], ["blur"]],
+            .showNumbers: [["show", "numbers"], ["show", "number"], ["show", "the", "numbers"], ["numbers"],
+                           ["show", "hints"], ["hints"]],
+            .hideNumbers: [["hide", "numbers"], ["hide", "number"], ["hide", "the", "numbers"], ["hide", "hints"],
+                           ["close", "numbers"], ["no", "numbers"]],
             .about: [["about", "zipsqueal"], ["about", "zip", "squeal"], ["about", "zipsquil"]],
         ],
         bareAppNames: true,

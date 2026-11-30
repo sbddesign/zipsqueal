@@ -170,6 +170,26 @@ final class ConfigGrammarTests: XCTestCase {
         XCTAssertEqual(u.parse("press the escape key"), .escape)
     }
 
+    func testCommonMishearingsOfShortCommands() {
+        // #21: the owner said "unfocus", whisper wrote "Unfocused."
+        let g = CommandGrammar()
+        let running = ["Signal", "Obsidian", "Hermes"]
+        for t in ["Unfocused.", "un focus", "On focus.", "defocused", "De-focus."] {
+            XCTAssertEqual(g.parse(t, appNames: running), .unfocus, t)
+        }
+        for t in ["Escaped.", "escape key", "Canceled.", "cancelled"] {
+            XCTAssertEqual(g.parse(t, appNames: running), .escape, t)
+        }
+        XCTAssertEqual(g.parse("Show number."), .showNumbers)
+        XCTAssertEqual(g.parse("show the numbers"), .showNumbers)
+        XCTAssertEqual(g.parse("Hide number"), .hideNumbers)
+        // The switch verb still works, and doesn't take the mishearings.
+        XCTAssertEqual(g.parse("focus Signal", appNames: running), .switchTo(app: "signal"))
+        XCTAssertEqual(g.parse("focused", appNames: running), .noMatch(text: "focused"))
+        // pick still works next to the "show number" phrase.
+        XCTAssertEqual(g.parse("number 7"), .pick(7))
+    }
+
     func testMacrosAndScope() {
         let g = grammar(#"{"version":1,"commands":[{"say":["new tab"],"keys":"cmd+t","apps":["Brave Browser"]},{"say":["go back"],"action":{"click":"Back"}}]}"#)
         XCTAssertEqual(g.parse("New tab.", frontApp: "Brave Browser"), .macro(0))
