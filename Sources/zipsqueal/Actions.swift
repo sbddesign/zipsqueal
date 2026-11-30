@@ -48,7 +48,7 @@ enum Actions {
             unfocus(snapshot, &r)
         case let .noMatch(text):
             r.result = "no-match: nothing done" + hint(for: text, snapshot)
-        case .showNumbers, .hideNumbers, .pick, .macro, .about:
+        case .showNumbers, .hideNumbers, .pick, .macro, .about, .showHistory, .copyLast:
             // Handled by AppController, which owns the overlay.
             r.result = "failed: hint command reached Actions.run"
         }

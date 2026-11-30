@@ -62,10 +62,14 @@ final class AppController: NSObject, NSApplicationDelegate {
     /// Accessibility, re-checked every 2 s and on every key press. Main thread.
     private var axTrusted = false
     private var grantItem: NSMenuItem!
+    /// Recent transcripts for History… (#23). Main thread.
+    private let history: HistoryStore
+    private lazy var historyWindow = HistoryWindow(store: history)
 
     init(config: Config, store: ConfigStore, hotkeyOverride: HotkeySpec?, dictationOverride: HotkeySpec?, usePrompt: Bool) {
         self.config = config
         self.store = store
+        history = HistoryStore(limit: config.historyLimit)
         self.hotkeyOverride = hotkeyOverride
         self.dictationOverride = dictationOverride
         hotkeySpec = hotkeyOverride ?? config.commandHotkey
@@ -82,6 +86,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         setBarMark("")
         let menu = NSMenu()
         menu.addItem(withTitle: "About Zipsqueal", action: #selector(showAbout), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "History…", action: #selector(showHistory), keyEquivalent: "").target = self
         menu.addItem(.separator())
         statusLine = NSMenuItem(title: "Starting…", action: nil, keyEquivalent: "")
         menu.addItem(statusLine)
@@ -242,6 +247,24 @@ final class AppController: NSObject, NSApplicationDelegate {
             r.result = "ok"
             r.method = "about panel"
             DispatchQueue.main.async { About.show() }
+        case .showHistory:
+            r.result = "ok"
+            r.method = "history window"
+            DispatchQueue.main.async { self.showHistory() }
+        case .copyLast:
+            r.method = "clipboard"
+            // `history` is main-thread state; this queue never blocks main.
+            let (last, off) = DispatchQueue.main.sync { (self.history.last, self.history.limit == 0) }
+            if let last {
+                DispatchQueue.main.sync {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(last.text, forType: .string)
+                }
+                r.matched = last.text.count > 60 ? String(last.text.prefix(57)) + "…" : last.text
+                r.result = "ok"
+            } else {
+                r.result = off ? "no-match: history is off (historyLimit is 0)" : "no-match: nothing transcribed yet"
+            }
         case .hideNumbers:
             r.result = hints == nil ? "skipped: no numbers shown" : "ok"
             r.method = "overlay"
@@ -335,6 +358,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             }
             config = new
             configRevision += 1
+            history.setLimit(new.historyLimit)
             log.note(note)
             panel.show(note, state: note.contains("failed") || note.contains("NO hotkeys") ? .error : .done)
             status.configError = nil // fixed by this save
@@ -448,6 +472,11 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     @objc private func showAbout() { About.show() }
+
+    @objc private func showHistory() {
+        history.onChange = { [weak self] in self?.historyWindow.reload() }
+        historyWindow.show()
+    }
 
     /// Opening the app again (Finder, Spotlight, `open`) while it runs
     /// shows About: a way in when the menu bar item is hidden (#19).
@@ -568,6 +597,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                 self.busy = false
                 self.setBarMark(self.axTrusted ? "" : "⚠")
                 self.log.write(r)
+                if let e = HistoryEntry.from(r, mode: mode.rawValue) { self.history.append(e) }
                 let out = Readout.render(r)
                 self.panel.show(out.text, state: out.state)
             }

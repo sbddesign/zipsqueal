@@ -330,7 +330,7 @@ final class ConfigSchemaTests: XCTestCase {
             .appendingPathComponent("schema/config.schema.json")
         let schema = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
         let props = try XCTUnwrap(schema["properties"] as? [String: Any])
-        XCTAssertEqual(Set(props.keys), ["version", "note", "hotkeys", "verbs", "phrases", "bareAppNames", "apps", "commands", "vocabulary"])
+        XCTAssertEqual(Set(props.keys), ["version", "note", "hotkeys", "verbs", "phrases", "bareAppNames", "apps", "commands", "vocabulary", "historyLimit"])
         let verbs = try XCTUnwrap((props["verbs"] as? [String: Any])?["properties"] as? [String: Any])
         XCTAssertEqual(Set(verbs.keys).subtracting(["note"]), Set(Config.Verb.allCases.map(\.rawValue)))
         let phrases = try XCTUnwrap((props["phrases"] as? [String: Any])?["properties"] as? [String: Any])

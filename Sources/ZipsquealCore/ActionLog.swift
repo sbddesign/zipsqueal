@@ -74,6 +74,8 @@ extension Command {
         case .showNumbers: "show-numbers"
         case .hideNumbers: "hide-numbers"
         case .about: "about"
+        case .showHistory: "show-history"
+        case .copyLast: "copy-last"
         case .pick: "pick"
         case .macro: "macro"
         case .empty: "empty"
@@ -85,7 +87,7 @@ extension Command {
         case let .switchTo(s), let .window(s), let .click(s), let .type(s), let .dictation(s), let .noMatch(s): s
         case let .pick(n): String(n)
         case let .macro(i): "#\(i)"
-        case .nextField, .previousField, .escape, .unfocus, .showNumbers, .hideNumbers, .about, .empty: nil
+        case .nextField, .previousField, .escape, .unfocus, .showNumbers, .hideNumbers, .about, .showHistory, .copyLast, .empty: nil
         }
     }
 }

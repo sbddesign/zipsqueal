@@ -23,6 +23,10 @@ public enum Command: Equatable, Sendable {
     /// "about zipsqueal": open the About panel (#19: the only way in when
     /// the menu bar item is hidden, e.g. behind the notch).
     case about
+    /// "show history": open the History window (#23).
+    case showHistory
+    /// "copy last": put the most recent transcript on the clipboard.
+    case copyLast
     /// "pick 12": press (or focus) the element with that hint number.
     case pick(Int)
     /// A user macro from the config file, by index into `Config.commands`.

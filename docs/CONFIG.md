@@ -34,7 +34,9 @@ JSON has no comments, so every object can carry a `"note"` string, which zipsque
     "unfocus": ["unfocus", "unfocused", "un focus", "on focus", "defocus", "defocused", "de focus", "blur"],
     "showNumbers": ["show numbers", "show number", "show the numbers", "numbers", "show hints", "hints"],
     "hideNumbers": ["hide numbers", "hide number", "hide the numbers", "hide hints", "close numbers", "no numbers"],
-    "about": ["about zipsqueal", "about zip squeal", "about zipsquil"]
+    "about": ["about zipsqueal", "about zip squeal", "about zipsquil"],
+    "showHistory": ["show history", "history", "open history"],
+    "copyLast": ["copy last", "copy that", "copy the last one"]
   },
   "bareAppNames": true,
   "apps": [
@@ -45,7 +47,8 @@ JSON has no comments, so every object can carry a `"note"` string, which zipsque
     { "say": ["close tab"], "keys": "cmd+w", "confirm": true },
     { "say": ["go back"], "action": { "click": "Back" } }
   ],
-  "vocabulary": ["zipsqueal"]
+  "vocabulary": ["zipsqueal"],
+  "historyLimit": 200
 }
 ```
 
@@ -57,6 +60,7 @@ JSON has no comments, so every object can carry a `"note"` string, which zipsque
 | `bareAppNames` | `true`: saying a running app's name on its own ("Signal") switches to it. |
 | `apps` | Spoken names for apps. `name` is the app's name as macOS shows it ("Brave Browser", "cmux"). An alias works after a switch verb ("go to seamux") and, when `bareAppNames` is on and the app is running, on its own. |
 | `commands` | Your own commands. `say` lists the phrases, matched exactly (case and punctuation don't matter). Each command does **one** of two things. `keys` sends a key combination (`cmd+t`, `escape`, `cmd+shift+]`) to the app in front. `action` runs a built-in: `"escape"`, `"unfocus"`, `"nextField"`, `"previousField"`, `"showNumbers"`, `"hideNumbers"`, or `{ "click" \| "switchTo" \| "window" \| "type": "…" }`. `apps` limits a command to those front apps. Built-in phrases win over commands, and commands win over verbs. |
+| `historyLimit` | How many recent transcripts **History…** keeps, 0 to 5000 (default 200). They are stored only on this Mac, in `~/Library/Application Support/zipsqueal/history.json`, readable only by you. `0` turns history off and deletes the file. Lowering it trims the oldest at once. |
 | `vocabulary` | Extra words to steer recognition toward, such as project names. They go into whisper's prompt together with running app names. The prompt is kept short on purpose. |
 
 ### Safety
@@ -71,7 +75,7 @@ JSON has no comments, so every object can carry a `"note"` string, which zipsque
 `config check` lists every problem, each with a line, a column, the JSON path and a fix:
 
 ```
-config.json:3:14 comands: unknown key "comands" (allowed: apps, bareAppNames, commands, hotkeys, phrases, verbs, version, vocabulary, note)
+config.json:3:14 comands: unknown key "comands" (allowed: apps, bareAppNames, commands, historyLimit, hotkeys, phrases, verbs, version, vocabulary, note)
 config.json:4:49 commands[0].keys: "cmd+w" can quit, close or delete; add "confirm": true (say it twice to run)
 ```
 

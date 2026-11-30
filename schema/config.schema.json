@@ -48,6 +48,8 @@
         "showNumbers": { "$ref": "#/$defs/phrases" },
         "hideNumbers": { "$ref": "#/$defs/phrases" },
         "about": { "$ref": "#/$defs/phrases" },
+        "showHistory": { "$ref": "#/$defs/phrases" },
+        "copyLast": { "$ref": "#/$defs/phrases" },
         "note": { "$ref": "#/$defs/note" }
       }
     },
@@ -98,6 +100,7 @@
         "oneOf": [ { "required": ["keys"] }, { "required": ["action"] } ]
       }
     },
-    "vocabulary": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Extra words to bias recognition toward." }
+    "vocabulary": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Extra words to bias recognition toward." },
+    "historyLimit": { "type": "integer", "minimum": 0, "maximum": 5000, "description": "Recent transcripts kept for History… (0 = off)." }
   }
 }
