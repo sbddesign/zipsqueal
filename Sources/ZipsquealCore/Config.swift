@@ -180,11 +180,15 @@ public enum HotkeyMode: Equatable, Sendable {
     case toggle(maxSeconds: Double)
     /// Hands-free (#31): press to open a listening session; phrases run
     /// as commands or are typed, split at pauses. Ends on 20 s of silence,
-    /// the key again, Esc, or "stop listening".
-    case session
+    /// the key again, Esc, "stop listening", or `maxSeconds` (a hard cap so
+    /// the mic can't stay open indefinitely, default 10 min).
+    case session(maxSeconds: Double)
 
     public static let defaultMaxSeconds = 60.0
     public static let maxAllowedSeconds = 300.0
+    public static let defaultSessionSeconds = 600.0
+    public static let sessionSecondsRange = 60.0...3600.0
+    public static let session = HotkeyMode.session(maxSeconds: defaultSessionSeconds)
 
     public var isToggle: Bool { if case .toggle = self { true } else { false } }
 }
@@ -361,8 +365,14 @@ private struct Validator {
                             let isBool = CFGetTypeID(m as CFTypeRef) == CFBooleanGetTypeID()
                             if case .toggle = mode, !isBool, let n = (m as? NSNumber)?.doubleValue, n >= 1, n <= HotkeyMode.maxAllowedSeconds {
                                 mode = .toggle(maxSeconds: n)
-                            } else if !mode.isToggle {
-                                issue("\(p).maxSeconds", "only applies to \"mode\": \"toggle\"")
+                            } else if case .session = mode {
+                                if !isBool, let n = (m as? NSNumber)?.doubleValue, HotkeyMode.sessionSecondsRange.contains(n) {
+                                    mode = .session(maxSeconds: n)
+                                } else {
+                                    issue("\(p).maxSeconds", "must be a number of seconds from \(Int(HotkeyMode.sessionSecondsRange.lowerBound)) to \(Int(HotkeyMode.sessionSecondsRange.upperBound)) for a session")
+                                }
+                            } else if case .hold = mode {
+                                issue("\(p).maxSeconds", "only applies to \"mode\": \"toggle\" or \"session\"")
                             } else {
                                 issue("\(p).maxSeconds", "must be a number of seconds from 1 to \(Int(HotkeyMode.maxAllowedSeconds))")
                             }

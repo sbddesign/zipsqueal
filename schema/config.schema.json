@@ -52,8 +52,8 @@
             "maxSeconds": {
               "type": "number",
               "minimum": 1,
-              "maximum": 300,
-              "description": "toggle only: stop by itself after this many seconds (default 60)."
+              "maximum": 3600,
+              "description": "toggle: stop by itself after this many seconds (1-300, default 60). session: end the session after this many seconds (60-3600, default 600)."
             }
           }
         }

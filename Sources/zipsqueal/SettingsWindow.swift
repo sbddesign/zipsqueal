@@ -37,9 +37,11 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
         var mode: HotkeyMode? {
             if modePopup.indexOfSelectedItem == 0 { return .hold }
-            if modePopup.indexOfSelectedItem == 2 { return .session }
-            guard let n = Double(seconds.stringValue.trimmingCharacters(in: .whitespaces)),
-                  n >= 1, n <= HotkeyMode.maxAllowedSeconds else { return nil }
+            guard let n = Double(seconds.stringValue.trimmingCharacters(in: .whitespaces)) else { return nil }
+            if modePopup.indexOfSelectedItem == 2 {
+                return HotkeyMode.sessionSecondsRange.contains(n) ? .session(maxSeconds: n) : nil
+            }
+            guard n >= 1, n <= HotkeyMode.maxAllowedSeconds else { return nil }
             return .toggle(maxSeconds: n)
         }
 
@@ -53,9 +55,9 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             case let .toggle(max):
                 modePopup.selectItem(at: 1)
                 seconds.stringValue = max.rounded() == max ? String(Int(max)) : String(max)
-            case .session:
+            case let .session(max):
                 modePopup.selectItem(at: 2)
-                seconds.stringValue = String(Int(HotkeyMode.defaultMaxSeconds))
+                seconds.stringValue = max.rounded() == max ? String(Int(max)) : String(max)
             }
             updateEnabled()
         }
@@ -67,7 +69,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         }
 
         func updateEnabled() {
-            let toggle = modePopup.indexOfSelectedItem == 1
+            let toggle = modePopup.indexOfSelectedItem != 0 // press-to-start and hands-free both have a cap
             seconds.isEnabled = toggle
             secondsRow?.isHidden = !toggle
         }
@@ -307,6 +309,15 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     }
 
     @objc private func modeChanged(_ sender: NSPopUpButton) {
+        // Each mode has its own cap range: give a sensible default on a switch.
+        for r in rows where r.modePopup === sender {
+            let n = Double(r.seconds.stringValue) ?? 0
+            if sender.indexOfSelectedItem == 2, !HotkeyMode.sessionSecondsRange.contains(n) {
+                r.seconds.stringValue = String(Int(HotkeyMode.defaultSessionSeconds))
+            } else if sender.indexOfSelectedItem == 1, !(1...HotkeyMode.maxAllowedSeconds).contains(n) {
+                r.seconds.stringValue = String(Int(HotkeyMode.defaultMaxSeconds))
+            }
+        }
         rows.forEach { $0.updateEnabled() }
         fitWindow()
     }
@@ -331,7 +342,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     @objc private func save() {
         stopRecordingKey()
         guard let m0 = rows[0].mode, let m1 = rows[1].mode else {
-            note("Max seconds must be a number from 1 to \(Int(HotkeyMode.maxAllowedSeconds)).", error: true)
+            note("Stop after: 1 to \(Int(HotkeyMode.maxAllowedSeconds)) seconds for press-to-start, \(Int(HotkeyMode.sessionSecondsRange.lowerBound)) to \(Int(HotkeyMode.sessionSecondsRange.upperBound)) for hands-free.", error: true)
             return
         }
         let edit = ConfigEditor.settingHotkeys(in: fileText,

@@ -14,8 +14,8 @@ public struct PushToTalk: Equatable, Sendable {
         /// Recording since `since` (seconds), until `key` is pressed again,
         /// cancelled, or `maxSeconds` pass.
         case toggled(Key, since: Double, maxSeconds: Double)
-        /// A hands-free session (#31) opened by `key`.
-        case session(Key)
+        /// A hands-free session (#31) opened by `key` at `since`, capped at `maxSeconds`.
+        case session(Key, since: Double, maxSeconds: Double)
     }
 
     public enum Effect: Equatable, Sendable {
@@ -30,7 +30,7 @@ public struct PushToTalk: Equatable, Sendable {
         case startSession(Key)
         /// Close it: the key again, Esc, or the keys going away. Phrases
         /// already handled stay done; a phrase still being spoken is dropped.
-        case endSession(Key)
+        case endSession(Key, timedOut: Bool)
     }
 
     public private(set) var state: State = .idle
@@ -48,7 +48,7 @@ public struct PushToTalk: Equatable, Sendable {
     public var recordingKey: Key? {
         switch state {
         case .idle: nil
-        case let .holding(k), let .toggled(k, _, _), let .session(k): k
+        case let .holding(k), let .toggled(k, _, _), let .session(k, _, _): k
         }
     }
 
@@ -61,7 +61,8 @@ public struct PushToTalk: Equatable, Sendable {
         }
     }
     /// The toggle length cap applies (sessions end on silence instead).
-    public var wantsTick: Bool { if case .toggled = state { true } else { false } }
+    public var wantsTick: Bool { isRecording && !isHolding }
+    private var isHolding: Bool { if case .holding = state { true } else { false } }
     public var inSession: Bool { if case .session = state { true } else { false } }
 
     public mutating func keyDown(_ k: Key, now: Double) -> Effect {
@@ -72,14 +73,14 @@ public struct PushToTalk: Equatable, Sendable {
             switch modes[k] ?? .hold {
             case .hold: state = .holding(k)
             case let .toggle(max): state = .toggled(k, since: now, maxSeconds: max)
-            case .session:
-                state = .session(k)
+            case let .session(max):
+                state = .session(k, since: now, maxSeconds: max)
                 return .startSession(k)
             }
             return .start(k)
-        case let .session(rk) where rk == k:
+        case let .session(rk, _, _) where rk == k:
             state = .idle
-            return .endSession(k)
+            return .endSession(k, timedOut: false)
         case let .toggled(rk, _, _) where rk == k:
             state = .idle
             return .finish(k, timedOut: false)
@@ -103,6 +104,10 @@ public struct PushToTalk: Equatable, Sendable {
             state = .idle
             return .finish(k, timedOut: true)
         }
+        if case let .session(k, since, max) = state, now - since >= max {
+            state = .idle
+            return .endSession(k, timedOut: true)
+        }
         return .none
     }
 
@@ -112,9 +117,9 @@ public struct PushToTalk: Equatable, Sendable {
         case let .toggled(k, _, _):
             state = .idle
             return .discard(k)
-        case let .session(k):
+        case let .session(k, _, _):
             state = .idle
-            return .endSession(k)
+            return .endSession(k, timedOut: false)
         default:
             return .none
         }
@@ -127,7 +132,7 @@ public struct PushToTalk: Equatable, Sendable {
         guard let k = recordingKey else { return .none }
         let wasSession = inSession
         state = .idle
-        return wasSession ? .endSession(k) : .discard(k)
+        return wasSession ? .endSession(k, timedOut: false) : .discard(k)
     }
 
     /// The hotkeys were re-registered (config reload, Settings): a release

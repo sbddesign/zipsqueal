@@ -46,7 +46,9 @@ Set either key's mode to **Hands-free** in **Settings…** (or `"mode": "session
 - **Each stretch between pauses is one phrase.** If the *whole* phrase is a command, it runs: "select issues ⏸ next ⏸ next ⏸ activate". Anything else is typed into the focused field, so "next week we ship the build" types normally. A pause is about two-thirds of a second; shorter hesitations stay inside the phrase.
 - **A lone command right after typed text waits a moment.** If you keep talking, it's treated as part of the sentence and typed; if you stop, it runs.
 - **To type a lone command word**, say "type the word next".
-- **The session ends** after 20 s of silence, when you press the key again or Esc, or when you say "stop listening". While it's open the menu bar shows ◉, and the bare Esc key belongs to zipsqueal.
+- **The session ends** after 20 s of silence, when you press the key again or Esc, when you say "stop listening", or at a hard time limit (10 min by default; "Stop after" in Settings, `maxSeconds` 60–3600 in the config). The mic stops at once, and anything still being worked on is dropped.
+- **You can always see it's listening:** the readout keeps a small "◉ Hands-free: listening" line on screen for the whole session, also under every result (the menu bar Z can be hidden behind the notch). The bare Esc key belongs to zipsqueal while it's open.
+- **Each phrase goes where focus was when you said it.** If zipsqueal couldn't read that, it does nothing rather than guess.
 - It needs the voice detector (`scripts/fetch-model.sh silero`): only phrases it hears as speech reach whisper, so typing and room noise are never typed.
 - `zipsqueal session-sim recording.wav` runs a recording through the same steps and prints what each phrase would do, without doing it.
 

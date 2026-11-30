@@ -28,7 +28,7 @@ usage:
       second, and summarizes how voiceThreshold would treat each part.
       Saves only the scores (~/Library/Logs/zipsqueal/vad-calibration-*.jsonl),
       never audio. --file scores a recording instead of the mic.
-  zipsqueal session-sim <audio-file>
+  zipsqueal session-sim <audio-file> [--chunk-ms 100]
       Run a recording through the hands-free pipeline as if it were the mic
       (voice detector, pauses, whisper, hold-and-merge) and print what each
       phrase would do. Runs nothing.
@@ -104,8 +104,9 @@ case "vad-calibrate":
 
 case "session-sim":
     args.removeFirst()
+    let chunk = takeValue("--chunk-ms").flatMap(Int.init) ?? 100
     guard args.count == 1 else { fail(usage) }
-    exit(SessionSim.run(path: args[0]))
+    exit(SessionSim.run(path: args[0], chunkMs: chunk))
 
 case "transcribe":
     args.removeFirst()

@@ -27,6 +27,17 @@ final class ReadoutPanel {
         panel.contentView = view
     }
 
+    /// Shown whenever nothing else is (#31): while a hands-free session is
+    /// open the mic is on, so the readout never disappears. Nil = hide as usual.
+    private var pinned: (text: String, state: ReadoutState)?
+
+    /// `showNow` false: the pinned line appears when the current message's
+    /// time is up.
+    func setPinned(_ text: String?, state: ReadoutState = .listening, showNow: Bool = true) {
+        pinned = text.map { ($0, state) }
+        if showNow, let p = pinned { show(p.text, state: p.state) }
+    }
+
     /// `state` says what the line is about; this decides how it looks.
     func show(_ text: String, state: ReadoutState = .info) {
         let size = view.update(text: text, state: state, width: Self.width)
@@ -38,7 +49,13 @@ final class ReadoutPanel {
         panel.invalidateShadow()
         panel.orderFrontRegardless() // shows without activating zipsqueal
         hideWork?.cancel()
-        let w = DispatchWorkItem { [weak self] in self?.panel.orderOut(nil) }
+        // While pinned, a message falls back to the pinned line instead of hiding.
+        let isPinnedLine = pinned.map { $0.text == text } ?? false
+        if isPinnedLine { hideWork = nil; return }
+        let w = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            if let p = self.pinned { self.show(p.text, state: p.state) } else { self.panel.orderOut(nil) }
+        }
         hideWork = w
         DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: w)
     }

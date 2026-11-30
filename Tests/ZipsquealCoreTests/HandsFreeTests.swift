@@ -101,3 +101,75 @@ final class HandsFreeSessionTests: XCTestCase {
         XCTAssertEqual(decide(&s, "Type hello world"), .run(.type(text: "hello world")))
     }
 }
+
+final class HandsFreeEngineTests: XCTestCase {
+    /// Feeds (prob, frames) runs; returns events with the frame they came on.
+    private func run(_ e: inout HandsFreeEngine, _ runs: [(Float, Int)], onPhrase: (HandsFreeEngine.Event) -> Bool = { _ in false }) -> [(Int, HandsFreeEngine.Event)] {
+        var out: [(Int, HandsFreeEngine.Event)] = []
+        for (p, n) in runs {
+            for _ in 0..<n {
+                let f = e.frame
+                for ev in e.feed(p) {
+                    out.append((f, ev))
+                    if case let .phrase(start, _, false) = ev, onPhrase(ev) { e.hold(start: start) }
+                }
+            }
+        }
+        return out
+    }
+
+    // "next" is held after typed text: phrase 1 is dictation, phrase 2 the held command.
+    private func holdSecond() -> (inout HandsFreeEngine, HandsFreeEngine.Event) -> Bool {
+        { _, _ in false }
+    }
+
+    func testSpeechBeforeTheDeadlineMerges() {
+        var e = HandsFreeEngine()
+        var phrases = 0
+        // 30 frames speech, 21 silence (650 ms) -> phrase at frame 50; held until 54; speech resumes at 53.
+        let ev = run(&e, [(0.99, 30), (0, 21), (0, 2), (0.99, 30), (0, 21)]) { _ in phrases += 1; return phrases == 1 }
+        let ps = ev.compactMap { if case let .phrase(s, _, m) = $0.1 { (s, m) } else { nil } }
+        XCTAssertEqual(ps.count, 2)
+        XCTAssertEqual(ps[1].1, true, "merged")
+        XCTAssertEqual(ps[1].0, ps[0].0, "from the held phrase's start")
+        XCTAssertFalse(ev.contains { $0.1 == .releaseHold })
+    }
+
+    func testSilenceReleasesAtTheDeadline() {
+        var e = HandsFreeEngine()
+        var phrases = 0
+        let ev = run(&e, [(0.99, 30), (0, 60)]) { _ in phrases += 1; return true }
+        let held = ev.first { if case .phrase = $0.1 { true } else { false } }!.0
+        let release = ev.first { $0.1 == .releaseHold }?.0
+        // 800 ms hold, 650 of it already spent before the phrase event: 150 ms more (4 frames).
+        XCTAssertEqual(release, held + 4)
+    }
+
+    // #41 review 3: onset on the deadline frame releases; it never merges, however audio is chunked.
+    func testOnsetAtTheDeadlineReleasesInsteadOfMerging() {
+        var e = HandsFreeEngine()
+        // Phrase at frame 50, deadline 54, next onset exactly at 54.
+        let ev = run(&e, [(0.99, 30), (0, 21), (0, 3), (0.99, 30), (0, 21)]) { _ in true }
+        let ps = ev.compactMap { if case let .phrase(_, _, m) = $0.1 { m } else { nil } }
+        XCTAssertEqual(ps, [false, false], "speech starting at the deadline is a new phrase")
+        let order = ev.map(\.1).filter { $0 == .releaseHold || { if case .speechStart = $0 { true } else { false } }($0) }
+        XCTAssertEqual(order.count, 3)
+        XCTAssertEqual(order[1], .releaseHold, "release comes before the second onset")
+    }
+
+    // #41 review 2: a one-frame burst during a hold can't wedge the session.
+    func testBurstDuringAHoldStillReleasesAndIdles() {
+        var e = HandsFreeEngine()
+        var first = true
+        let ev = run(&e, [(0.99, 30), (0, 21), (0, 1), (0.9, 1), (0, 21 * 1000 / 32 + 30)]) { _ in defer { first = false }; return first }
+        XCTAssertTrue(ev.contains { $0.1 == .releaseHold }, "the held command still resolves")
+        XCTAssertTrue(ev.contains { $0.1 == .idle }, "20 s of silence still ends the session")
+        XCTAssertFalse(e.merging)
+    }
+
+    func testIdleIsReportedOnceAndNotDuringAHold() {
+        var e = HandsFreeEngine()
+        let ev = run(&e, [(0, 21_000 / 32 + 40)])
+        XCTAssertEqual(ev.filter { $0.1 == .idle }.count, 1)
+    }
+}

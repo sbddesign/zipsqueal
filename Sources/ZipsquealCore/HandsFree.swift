@@ -34,6 +34,8 @@ public struct PhraseSegmenter: Equatable, Sendable {
         case speechStart(frame: Int)
         /// A phrase ended: frames [start, end) hold it, padding included.
         case phrase(start: Int, end: Int)
+        /// Speech that began was too short to be a phrase (a click, a breath).
+        case discarded
     }
 
     public var settings: Settings
@@ -78,7 +80,7 @@ public struct PhraseSegmenter: Equatable, Sendable {
         speechStart = nil
         lastSpeech = nil
         speechFrames = 0
-        guard enough else { return nil }
+        guard enough else { return .discarded }
         let pad = frames(settings.padMs)
         return .phrase(start: max(0, s - pad), end: min(frame + 1, last + 1 + pad))
     }
@@ -173,5 +175,88 @@ public struct HandsFreeSession: Equatable, Sendable {
         case .noMatch, .empty, .dictation: false
         default: true
         }
+    }
+}
+
+
+/// Segmenter plus the session's timing rules, decided per frame so the same
+/// audio gives the same events however the mic delivers it (#41 review):
+/// the hold deadline, merging when speech resumes before it, and the idle
+/// timeout. The app feeds frames and reports each phrase's decision.
+public struct HandsFreeEngine: Equatable, Sendable {
+    public enum Event: Equatable, Sendable {
+        /// Speech began at `frame`.
+        case speechStart(frame: Int)
+        /// A phrase to transcribe: frames [start, end). `merged` when it
+        /// continues a held command (transcribe from the held start, as
+        /// dictation).
+        case phrase(start: Int, end: Int, merged: Bool)
+        /// The held command was left alone: run it.
+        case releaseHold
+        /// No speech for the idle timeout: end the session.
+        case idle
+    }
+
+    public private(set) var segmenter: PhraseSegmenter
+    public let session: HandsFreeSession.Settings
+    /// The held phrase's first frame, and the frame by which speech must resume.
+    public private(set) var held: (start: Int, deadline: Int)?
+    public private(set) var merging = false
+    private var idleSent = false
+
+    public static func == (a: Self, b: Self) -> Bool {
+        a.segmenter == b.segmenter && a.held?.start == b.held?.start && a.held?.deadline == b.held?.deadline && a.merging == b.merging
+    }
+
+    public init(segmenter: PhraseSegmenter.Settings = .init(), session: HandsFreeSession.Settings = .init()) {
+        self.segmenter = PhraseSegmenter(settings: segmenter)
+        self.session = session
+    }
+
+    public var frame: Int { segmenter.frame }
+
+    /// The last phrase was held (call right after its `.phrase` event):
+    /// speech must resume within `holdMs` of the phrase's speech ending.
+    /// The phrase event fires `endSilenceMs` after that, at the current frame.
+    public mutating func hold(start: Int) {
+        let extra = max(0, session.holdMs - segmenter.settings.endSilenceMs) / PhraseSegmenter.frameMs
+        held = (start, frame - 1 + extra) // `frame` has moved past the phrase's frame
+    }
+
+    public mutating func feed(_ p: Float) -> [Event] {
+        var out: [Event] = []
+        // The deadline is checked before this frame's speech: a frame at or
+        // past it releases the hold, never merges.
+        if let h = held, !merging, frame >= h.deadline {
+            held = nil
+            out.append(.releaseHold)
+        }
+        switch segmenter.feed(p) {
+        case let .speechStart(f)?:
+            idleSent = false
+            if held != nil { merging = true }
+            out.append(.speechStart(frame: f))
+        case let .phrase(start, end)?:
+            let merged = merging
+            let from = merged ? (held?.start ?? start) : start
+            held = nil
+            merging = false
+            out.append(.phrase(start: from, end: end, merged: merged))
+        case .discarded?:
+            // A burst too short to be speech doesn't continue the sentence:
+            // the hold resumes, and releases at once if its time has passed.
+            merging = false
+            if let h = held, frame >= h.deadline {
+                held = nil
+                out.append(.releaseHold)
+            }
+        case nil:
+            break
+        }
+        if !idleSent, held == nil, !segmenter.inSpeech, segmenter.idleMs >= session.idleTimeoutMs {
+            idleSent = true
+            out.append(.idle)
+        }
+        return out
     }
 }
