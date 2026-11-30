@@ -13,11 +13,8 @@ Don't open Zipsqueal yet. The menu app turns on the Electron/Chromium accessibil
 
 ```sh
 cd zipsqueal
-scripts/signing-identity.sh   # once; later rebuilds keep the permission grants
-scripts/fetch-model.sh
-scripts/fetch-model.sh silero  # voice detector (#33)
+scripts/setup.sh   # signing identity, both models, build/Zipsqueal.app; reruns skip what's done
 swift test
-scripts/bundle.sh
 scripts/check-no-network.sh
 ```
 
@@ -53,7 +50,7 @@ open build/Zipsqueal.app
 
 - [ ] If Zipsqueal is already in System Settings › Privacy & Security › Accessibility from an earlier ad-hoc build, remove it with `–` first. That old grant belongs to a signature that no longer exists.
 - [ ] macOS asks for Accessibility for Zipsqueal. Grant it. Within 2 seconds the readout says "Accessibility granted. Ready.", and the ⚠ next to the menu bar icon goes away.
-- [ ] **Rebuild check:** run `scripts/bundle.sh` again (it prints `signed with the local zipsqueal identity`), quit and reopen Zipsqueal. The menu bar icon has no ⚠ next to it, and the log's launch line says `ax_trusted=true`. That means the grant survived the rebuild.
+- [ ] **Rebuild check:** run `scripts/setup.sh` again (it prints `signed with the local zipsqueal identity`), quit and reopen Zipsqueal. The menu bar icon has no ⚠ next to it, and the log's launch line says `ax_trusted=true`. That means the grant survived the rebuild.
 - [ ] Hold Option+Space and say anything. macOS asks for Microphone. Allow it.
 - [ ] Ctrl+Option+D is the dictation key. If something else on your Mac already uses it, the readout says the hotkey failed. In that case relaunch with `--dictation-hotkey <other>`.
 - [ ] The readout in the top right corner says "zipsqueal ready". The menu bar menu says "Ready: hold option+space".
