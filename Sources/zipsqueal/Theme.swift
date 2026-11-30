@@ -50,14 +50,19 @@ enum Theme {
         }
     }
 
-    /// Light-mode text colour for a state (Settings' message line):
-    /// 5.3–7.1:1 on white.
-    static func lightColor(_ s: ReadoutState) -> NSColor {
+    /// Text colour for a state on a system window ground (Settings'
+    /// message line), resolved per appearance. Light: 5.3–7.1:1 on white.
+    /// Dark: the graphite state colours, ≥ 6.8:1 on the dark window.
+    static func textColor(_ s: ReadoutState) -> NSColor {
+        let pair: (UInt32, UInt32)
         switch s {
-        case .done: rgb(0x1d6b3a)
-        case .refused: rgb(0x8a4b00)
-        case .error: rgb(0xb3261e)
-        default: .secondaryLabelColor
+        case .done: pair = (0x1d6b3a, 0x7ee0a0)
+        case .refused: pair = (0x8a4b00, 0xffb35c)
+        case .error: pair = (0xb3261e, 0xff7a7a)
+        default: return .secondaryLabelColor
+        }
+        return NSColor(name: "zsqState.\(s.rawValue)") { a in
+            a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? rgb(pair.1) : rgb(pair.0)
         }
     }
 

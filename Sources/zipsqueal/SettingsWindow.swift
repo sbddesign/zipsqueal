@@ -317,7 +317,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
     private func note(_ s: String, error: Bool) {
         message.stringValue = s
-        message.textColor = error ? Theme.lightColor(.error) : .secondaryLabelColor
+        message.textColor = error ? Theme.textColor(.error) : .secondaryLabelColor
         message.isHidden = s.isEmpty
         fitWindow()
     }

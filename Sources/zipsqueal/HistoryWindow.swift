@@ -208,8 +208,15 @@ final class FlippedView: NSView {
 final class HistoryRow: NSView {
     private let onCopy: () -> Void
     private let button = NSButton(title: "Copy", target: nil, action: nil)
+    private var spokenText: NSTextField?
 
     override var isFlipped: Bool { true }
+
+    /// Only the transcript and its Copy button sit inside the group: the
+    /// number, mark, meta line and YOU tag are already in the row's label.
+    override func accessibilityChildren() -> [Any]? {
+        [spokenText as Any?, button].compactMap { $0 }
+    }
 
     static let timeFormat: DateFormatter = {
         let f = DateFormatter()
@@ -263,7 +270,8 @@ final class HistoryRow: NSView {
         button.controlSize = .small
         button.font = .systemFont(ofSize: 11)
         button.frame = NSRect(x: width - trailing - 60, y: pad - 5, width: 60, height: 22)
-        button.setAccessibilityLabel("Copy this transcript")
+        button.setAccessibilityLabel("Copy transcript \(number)")
+        button.cell?.setAccessibilityLabel("Copy transcript \(number)")
         addSubview(button)
 
         let tag = Theme.tag(dictation ? "DICT" : "YOU", color: Theme.lilac)
@@ -283,7 +291,12 @@ final class HistoryRow: NSView {
         addSubview(text)
 
         frame.size.height = ceil(top + h + pad + 2)
+        // The row is a group: VoiceOver reads its summary, then the
+        // transcript text and its own Copy button inside it.
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
         setAccessibilityLabel("\(number). \(dictation ? "Dictation" : "Command"), \(state.caption.lowercased()), \(rest.joined(separator: ", "))")
+        spokenText = text
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
