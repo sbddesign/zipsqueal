@@ -72,9 +72,11 @@ final class ReadoutStyleTests: XCTestCase {
     }
 
     func testVersionLine() {
-        XCTAssertEqual(Readout.versionLine(short: "v0.1.0-3-gabc1234", build: "42"), "Version v0.1.0-3-gabc1234 (42)")
-        XCTAssertEqual(Readout.versionLine(short: "a9fca4b", build: nil), "Version a9fca4b")
-        XCTAssertEqual(Readout.versionLine(short: nil, build: "42"), "Development build (not bundled)")
-        XCTAssertEqual(Readout.versionLine(short: "", build: ""), "Development build (not bundled)")
+        XCTAssertEqual(Readout.versionLine(short: "0.1.0", git: "a9fca4b"), "Version 0.1.0 (a9fca4b)")
+        XCTAssertEqual(Readout.versionLine(short: "0.1.0", git: "v0.1.0-3-gabc1234-dirty"), "Version 0.1.0 (v0.1.0-3-gabc1234-dirty)")
+        XCTAssertEqual(Readout.versionLine(short: "0.1.0", git: nil), "Version 0.1.0")
+        XCTAssertEqual(Readout.versionLine(short: "0.1.0", git: ""), "Version 0.1.0")
+        XCTAssertEqual(Readout.versionLine(short: nil, git: "abc"), "Development build (not bundled)")
+        XCTAssertEqual(Readout.versionLine(short: "", git: nil), "Development build (not bundled)")
     }
 }

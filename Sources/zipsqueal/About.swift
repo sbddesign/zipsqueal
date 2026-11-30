@@ -8,7 +8,7 @@ enum About {
     static func show() {
         let info = Bundle.main.infoDictionary ?? [:]
         let version = Readout.versionLine(short: info["CFBundleShortVersionString"] as? String,
-                                          build: info["CFBundleVersion"] as? String)
+                                          git: info["ZSQGitDescription"] as? String)
 
         let body = NSMutableParagraphStyle()
         body.alignment = .center
@@ -32,7 +32,7 @@ enum About {
         var options: [NSApplication.AboutPanelOptionKey: Any] = [
             .applicationName: "Zipsqueal",
             .applicationVersion: version,
-            .version: "", // already in applicationVersion; don't repeat the build number
+            .version: "", // the git description is already in applicationVersion
             .credits: credits,
         ]
         // Unbundled runs have no AppIcon.icns; the panel would show a

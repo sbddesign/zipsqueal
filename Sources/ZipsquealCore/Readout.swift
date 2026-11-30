@@ -28,15 +28,14 @@ extension Readout {
         return (String(text[..<nl]), rest.isEmpty ? nil : rest)
     }
 
-    /// The About box version line from Info.plist's
-    /// CFBundleShortVersionString (git describe, set by bundle.sh) and
-    /// CFBundleVersion (commit count). An unbundled `swift run` has neither.
-    public static func versionLine(short: String?, build: String?) -> String {
-        switch (short, build) {
-        case let (s?, b?) where !s.isEmpty && !b.isEmpty: "Version \(s) (\(b))"
-        case let (s?, _) where !s.isEmpty: "Version \(s)"
-        default: "Development build (not bundled)"
-        }
+    /// The About box version line, e.g. "Version 0.1.0 (a9fca4b)", from
+    /// Info.plist: CFBundleShortVersionString (numeric release) and
+    /// ZSQGitDescription (git describe), both written by bundle.sh. An
+    /// unbundled `swift run` has neither.
+    public static func versionLine(short: String?, git: String?) -> String {
+        guard let s = short, !s.isEmpty else { return "Development build (not bundled)" }
+        guard let g = git, !g.isEmpty else { return "Version \(s)" }
+        return "Version \(s) (\(g))"
     }
 }
 

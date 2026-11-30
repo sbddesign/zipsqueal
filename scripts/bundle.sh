@@ -16,10 +16,15 @@ cp "$bin/zipsqueal" "$app/Contents/MacOS/zipsqueal"
 # Icons are generated from assets/*.svg by scripts/make-icons.sh and committed.
 cp assets/AppIcon.icns assets/menubar.pdf "$app/Contents/Resources/"
 
-# Version shown in About Zipsqueal: the nearest tag plus commits since it
-# (e.g. v0.1.0-3-gabc1234), or the commit when there are no tags, with
-# -dirty for uncommitted changes. The build number is the commit count.
-version="$(git describe --tags --always --dirty 2>/dev/null || echo unknown)"
+# Versions. CFBundleShortVersionString must be three period-separated
+# integers (Apple). It is the vX.Y.Z tag on HEAD when there is one, else the
+# VERSION file. ZSQGitDescription is the exact source state for About:
+# git describe (v0.1.0-3-gabc1234, or the commit when there are no tags,
+# with -dirty for uncommitted changes). CFBundleVersion is the commit count.
+version="$(git tag --points-at HEAD --list 'v[0-9]*.[0-9]*.[0-9]*' | sed 's/^v//' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -t. -k1,1n -k2,2n -k3,3n | tail -1 || true)"
+[ -n "$version" ] || version="$(tr -d '[:space:]' < VERSION)"
+echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "VERSION must be X.Y.Z, got '$version'" >&2; exit 1; }
+gitdesc="$(git describe --tags --always --dirty 2>/dev/null || echo unknown)"
 build="$(git rev-list --count HEAD 2>/dev/null || echo 0)"
 cp -R "$bin/whisper.framework" "$app/Contents/Frameworks/"
 install_name_tool -add_rpath "@executable_path/../Frameworks" "$app/Contents/MacOS/zipsqueal" 2>/dev/null || true
@@ -35,6 +40,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$version</string>
   <key>CFBundleVersion</key><string>$build</string>
+  <key>ZSQGitDescription</key><string>$gitdesc</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>NSHumanReadableCopyright</key><string>Copyright © 2026 Stephen DeLorme. MIT License.</string>
   <key>ZSQRepositoryURL</key><string>https://github.com/sbddesign/zipsqueal</string>
@@ -65,4 +71,4 @@ else
   echo "         Run scripts/signing-identity.sh once to fix that." >&2
 fi
 codesign -d -r- "$app" 2>&1 | sed -n 's/^designated => /designated requirement: /p'
-echo "built $app (version $version, build $build)"
+echo "built $app (version $version, $gitdesc, build $build)"
