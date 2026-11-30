@@ -79,9 +79,9 @@
     }, function () { heroBtn.textContent = 'Replay'; });
     var heroBtn = story.querySelector('[data-ctl="story"]');
     heroBtn.addEventListener('click', function () {
-      if (heroTl.isDone()) { heroBtn.textContent = 'Pause'; heroTl.start(); }
-      else if (heroTl.isPaused()) { heroBtn.textContent = 'Pause'; heroTl.resume(); }
-      else { heroBtn.textContent = 'Resume'; heroTl.pause(); }
+      if (heroTl.isDone()) { heroBtn.textContent = 'Pause'; story.classList.remove('paused'); heroTl.start(); }
+      else if (heroTl.isPaused()) { heroBtn.textContent = 'Pause'; story.classList.remove('paused'); heroTl.resume(); }
+      else { heroBtn.textContent = 'Resume'; heroTl.pause(); story.classList.add('paused'); }
     });
     if (reduce) heroBtn.hidden = true;
     heroTl.start();
@@ -127,10 +127,24 @@
               [700, function () { says(v, 2); }]];
     },
     dictate: function (v) {
-      var t = v.querySelector('.typed'), text = v.querySelector('.says q').textContent;
+      var t = v.querySelector('.typed'), q = v.querySelectorAll('.says q');
       t.classList.add('caret');
-      return [[600, function () { says(v, 0); }]].concat(typing(t, text, 1800))
-        .concat([[700, function () { says(v, 1); t.classList.remove('caret'); }]]);
+      return [[600, function () { says(v, 0); }]].concat(typing(t, 'on my way', 500))
+        .concat([[900, function () { says(v, 1); t.textContent += '\n'; }]])
+        .concat(typing({ set textContent(s) { t.textContent = 'on my way\n' + s; } }, q[1].textContent, 1500))
+        .concat([[700, function () { says(v, 2); t.classList.remove('caret'); }]]);
+    },
+    windows: function (v) {
+      var w = function (n) { return v.querySelector('[data-w="' + n + '"]'); };
+      return [[700, function () { says(v, 0); w('inbox').classList.add('closed'); }],
+              [1200, function () { says(v, 1); w('inbox').classList.remove('top'); w('notes').classList.add('top'); }],
+              [800, function () { says(v, 2); }]];
+    },
+    history: function (v) {
+      var u = v.querySelector('.ui');
+      return [[700, function () { says(v, 0); u.classList.add('open'); }],
+              [1200, function () { says(v, 1); u.classList.add('copied'); }],
+              [800, function () { says(v, 2); }]];
     }
   };
   var vigs = [];

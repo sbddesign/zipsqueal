@@ -123,7 +123,7 @@
     <div class="vgrid">
       <article class="vig" data-vig="focus" aria-label="Moving focus: next, previous, next three">
         <div class="ui buttons">
-          <span>Code</span><span>Issues</span><span>Pull requests</span><span>Actions</span><span>Wiki</span><span>Settings</span>
+          <span>Code</span><span>Issues</span><span>Pulls</span><span>Actions</span><span>Wiki</span><span>Settings</span>
         </div>
         <p class="says"><q>next</q><q>previous</q><q>next three</q></p>
         <h3>Move focus</h3>
@@ -166,10 +166,28 @@
         <button class="ctl" type="button">Replay</button>
       </article>
 
-      <article class="vig" data-vig="dictate" aria-label="Dictation: what you say is typed">
+      <article class="vig" data-vig="dictate" aria-label="Typing: type on my way, or dictate with the other key">
         <div class="ui note-ui"><span class="typed"></span></div>
-        <p class="says"><q class="dict">grab coffee filters</q></p>
-        <h3>Hold the other key to dictate</h3>
+        <p class="says"><q>type on my way</q><q class="dict">grab coffee filters</q></p>
+        <h3>Type it, or hold the other key to dictate</h3>
+        <button class="ctl" type="button">Replay</button>
+      </article>
+
+      <article class="vig" data-vig="windows" aria-label="Windows: escape closes a menu, window notes raises a window">
+        <div class="ui stack">
+          <span class="sw" data-w="notes">Notes</span><span class="sw" data-w="drafts">Drafts</span><span class="sw top" data-w="inbox">Inbox<i class="menu">Sort by<br>Date<br>Sender</i></span>
+        </div>
+        <p class="says"><q>escape</q><q>window notes</q></p>
+        <h3>Close menus, raise windows</h3>
+        <button class="ctl" type="button">Replay</button>
+      </article>
+
+      <article class="vig" data-vig="history" aria-label="History: history opens recent transcripts, copy last copies the newest">
+        <div class="ui hist">
+          <span class="hl">Grab coffee filters</span><span class="hl">On my way</span><span class="toast">Copied</span>
+        </div>
+        <p class="says"><q>history</q><q>copy last</q></p>
+        <h3>Get back what you said</h3>
         <button class="ctl" type="button">Replay</button>
       </article>
     </div>
