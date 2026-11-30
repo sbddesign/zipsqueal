@@ -259,8 +259,10 @@ final class AppController: NSObject, NSApplicationDelegate {
         case .copyLast:
             r.method = "clipboard"
             // `history` is main-thread state; this queue never blocks main.
-            let (last, off) = DispatchQueue.main.sync { (self.history.last, self.history.limit == 0) }
-            if let last {
+            // Off is checked first: a failed delete can leave old entries in
+            // memory, and they must not reach the clipboard.
+            let (off, last) = DispatchQueue.main.sync { (self.history.limit == 0, self.history.last) }
+            if !off, let last {
                 DispatchQueue.main.sync {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(last.text, forType: .string)

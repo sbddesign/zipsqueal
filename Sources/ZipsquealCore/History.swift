@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(Darwin)
+import Darwin
+#endif
 
 /// One transcript in History… (#23).
 public struct HistoryEntry: Codable, Equatable, Sendable {
@@ -45,8 +48,12 @@ public final class HistoryStore {
     public let url: URL
     public private(set) var entries: [HistoryEntry] = []
     public private(set) var limit: Int
-    /// The last disk problem (delete or save), nil once one succeeds.
+    /// The last disk problem, nil once the operation succeeds.
     public private(set) var fileError: String?
+    /// Which operation `fileError` is about, so Retry repeats that one:
+    /// a failed save is retried by saving (never by deleting everything).
+    public enum FailedOp: Equatable, Sendable { case save, delete }
+    public private(set) var failedOp: FailedOp?
     /// Called after every change (the History window redraws).
     public var onChange: (() -> Void)?
 
@@ -77,7 +84,24 @@ public final class HistoryStore {
         if trim() { save() }
     }
 
-    public var last: HistoryEntry? { entries.last }
+    /// nil while history is off, even if a failed delete left entries in
+    /// memory: "copy last" must not hand back a transcript the user turned
+    /// history off for.
+    public var last: HistoryEntry? { limit == 0 ? nil : entries.last }
+
+    /// Repeats the operation that failed. Returns whether it worked.
+    @discardableResult
+    public func retry() -> Bool {
+        switch failedOp {
+        case .save?:
+            save()
+            return fileError == nil
+        case .delete?:
+            return clear()
+        case nil:
+            return true
+        }
+    }
 
     public func append(_ e: HistoryEntry) {
         guard limit > 0 else { return }
@@ -107,28 +131,39 @@ public final class HistoryStore {
         return ok
     }
 
-    /// True when the file is gone (or never existed). Refuses to delete a
-    /// directory at the history path rather than removing it recursively.
+    /// True when the file is gone (or never existed). Only a path that
+    /// lstat reports as missing counts as gone: an unreadable parent folder
+    /// (EACCES) is an error, not "deleted". Unlinks the file itself; a
+    /// folder at the path is refused, never removed recursively.
     @discardableResult
     private func deleteFile() -> Bool {
-        let fm = FileManager.default
-        var isDir: ObjCBool = false
-        guard fm.fileExists(atPath: url.path, isDirectory: &isDir) else {
-            fileError = nil
-            return true
+        var st = stat()
+        if lstat(url.path, &st) != 0 {
+            let e = errno
+            if e == ENOENT { return deleted() }
+            return deleteFailed("couldn't check \(url.path): \(String(cString: strerror(e)))")
         }
-        if isDir.boolValue {
-            fileError = "\(url.path) is a folder, not the history file; not deleting it"
-            return false
+        if (st.st_mode & S_IFMT) == S_IFDIR {
+            return deleteFailed("\(url.path) is a folder, not the history file; not deleting it")
         }
-        do {
-            try fm.removeItem(at: url)
-            fileError = nil
-            return true
-        } catch {
-            fileError = "couldn't delete \(url.path): \(error.localizedDescription)"
-            return false
+        if unlink(url.path) != 0 {
+            let e = errno
+            if e == ENOENT { return deleted() }
+            return deleteFailed("couldn't delete \(url.path): \(String(cString: strerror(e)))")
         }
+        return deleted()
+    }
+
+    private func deleted() -> Bool {
+        fileError = nil
+        failedOp = nil
+        return true
+    }
+
+    private func deleteFailed(_ message: String) -> Bool {
+        fileError = message
+        failedOp = .delete
+        return false
     }
 
     private static func isDirectory(_ url: URL) -> Bool {
@@ -151,6 +186,7 @@ public final class HistoryStore {
             let data = try enc.encode(entries)
             guard !Self.isDirectory(url) else {
                 fileError = "\(url.path) is a folder, not the history file; history isn't being saved"
+                failedOp = .save
                 return
             }
             let fm = FileManager.default
@@ -162,8 +198,10 @@ public final class HistoryStore {
             try data.write(to: url, options: .atomic)
             try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
             fileError = nil
+            failedOp = nil
         } catch {
             fileError = "couldn't save history to \(url.path): \(error.localizedDescription)"
+            failedOp = .save
         }
     }
 }

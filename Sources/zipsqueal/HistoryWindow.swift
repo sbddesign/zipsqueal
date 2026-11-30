@@ -103,8 +103,9 @@ final class HistoryWindow: NSObject, NSWindowDelegate {
     }
 
     @objc private func clearAction() {
-        // Retrying a failed delete needs no second confirmation.
-        if store.fileError != nil && store.entries.isEmpty { store.clear(); return }
+        // Retry repeats whatever failed (a save stays a save), with no
+        // confirmation: it never deletes anything a failed save kept.
+        if store.fileError != nil { store.retry(); return }
         let a = NSAlert()
         a.messageText = "Clear history?"
         a.informativeText = "This deletes every saved transcript from this Mac."

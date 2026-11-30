@@ -262,3 +262,76 @@ final class HistoryRetentionTests: XCTestCase {
         XCTAssertEqual(HistoryStore(url: url, limit: 5).entries.map(\.text), ["a", "b", "c"])
     }
 }
+
+final class HistoryFailurePathTests: XCTestCase {
+    private var dir: URL!
+    private var url: URL { dir.appendingPathComponent("history.json") }
+    private let fm = FileManager.default
+
+    override func setUpWithError() throws {
+        dir = fm.temporaryDirectory.appendingPathComponent("zsq-fail-\(UUID().uuidString)")
+    }
+
+    override func tearDownWithError() throws {
+        try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.path)
+        try? fm.removeItem(at: dir)
+    }
+
+    private func lock(_ mode: Int) throws { try fm.setAttributes([.posixPermissions: mode], ofItemAtPath: dir.path) }
+
+    private func entry(_ t: String) -> HistoryEntry {
+        HistoryEntry(time: Date(), text: t, mode: "dictation", state: "done", app: nil)
+    }
+
+    func testRetryAfterFailedSaveSavesAndDeletesNothing() throws {
+        let s = HistoryStore(url: url, limit: 5)
+        s.append(entry("a"))
+        try lock(0o555)
+        s.append(entry("b"))
+        XCTAssertEqual(s.failedOp, .save)
+        try lock(0o755)
+        // Retry without recording anything new.
+        XCTAssertTrue(s.retry())
+        XCTAssertNil(s.fileError)
+        XCTAssertNil(s.failedOp)
+        XCTAssertEqual(s.entries.map(\.text), ["a", "b"])
+        XCTAssertEqual(HistoryStore(url: url, limit: 5).entries.map(\.text), ["a", "b"])
+    }
+
+    func testRetryAfterFailedDeleteDeletes() throws {
+        let s = HistoryStore(url: url, limit: 5)
+        s.append(entry("a"))
+        try lock(0o555)
+        XCTAssertFalse(s.clear())
+        XCTAssertEqual(s.failedOp, .delete)
+        try lock(0o755)
+        XCTAssertTrue(s.retry())
+        XCTAssertEqual(s.entries, [])
+        XCTAssertFalse(fm.fileExists(atPath: url.path))
+    }
+
+    func testLastIsNilWhileOffEvenIfDeleteFailed() throws {
+        let s = HistoryStore(url: url, limit: 5)
+        s.append(entry("secret"))
+        try lock(0o555)
+        s.setLimit(0)
+        XCTAssertNotNil(s.fileError)
+        XCTAssertFalse(s.entries.isEmpty, "precondition: the failed delete kept the entries")
+        XCTAssertNil(s.last, "copy last would hand back a transcript after history was turned off")
+    }
+
+    func testParentWithoutSearchPermissionIsNotDeleted() throws {
+        HistoryStore(url: url, limit: 5).append(entry("secret"))
+        // Readable but not searchable: fileExists says false, the file is still there.
+        try lock(0o644)
+        XCTAssertFalse(fm.fileExists(atPath: url.path), "precondition: the path looks missing")
+        let s = HistoryStore(url: url, limit: 0)
+        XCTAssertNotNil(s.fileError, "reported success with the file still on disk")
+        XCTAssertEqual(s.failedOp, .delete)
+        XCTAssertFalse(s.clear())
+        try lock(0o755)
+        XCTAssertTrue(fm.fileExists(atPath: url.path))
+        XCTAssertTrue(s.retry())
+        XCTAssertFalse(fm.fileExists(atPath: url.path))
+    }
+}
