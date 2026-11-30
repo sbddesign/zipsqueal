@@ -11,8 +11,16 @@ bin="$(swift build -c "$config" --show-bin-path)"
 
 app="build/Zipsqueal.app"
 rm -rf "$app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Frameworks"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Frameworks" "$app/Contents/Resources"
 cp "$bin/zipsqueal" "$app/Contents/MacOS/zipsqueal"
+# Icons are generated from assets/*.svg by scripts/make-icons.sh and committed.
+cp assets/AppIcon.icns assets/menubar.pdf "$app/Contents/Resources/"
+
+# Version shown in About Zipsqueal: the nearest tag plus commits since it
+# (e.g. v0.1.0-3-gabc1234), or the commit when there are no tags, with
+# -dirty for uncommitted changes. The build number is the commit count.
+version="$(git describe --tags --always --dirty 2>/dev/null || echo unknown)"
+build="$(git rev-list --count HEAD 2>/dev/null || echo 0)"
 cp -R "$bin/whisper.framework" "$app/Contents/Frameworks/"
 install_name_tool -add_rpath "@executable_path/../Frameworks" "$app/Contents/MacOS/zipsqueal" 2>/dev/null || true
 
@@ -25,8 +33,11 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>CFBundleName</key><string>Zipsqueal</string>
   <key>CFBundleExecutable</key><string>zipsqueal</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.0.1-spike</string>
-  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleShortVersionString</key><string>$version</string>
+  <key>CFBundleVersion</key><string>$build</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
+  <key>NSHumanReadableCopyright</key><string>Copyright © 2026 Stephen DeLorme. MIT License.</string>
+  <key>ZSQRepositoryURL</key><string>https://github.com/sbddesign/zipsqueal</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
   <key>NSMicrophoneUsageDescription</key>
@@ -54,4 +65,4 @@ else
   echo "         Run scripts/signing-identity.sh once to fix that." >&2
 fi
 codesign -d -r- "$app" 2>&1 | sed -n 's/^designated => /designated requirement: /p'
-echo "built $app"
+echo "built $app (version $version, build $build)"

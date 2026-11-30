@@ -6,7 +6,7 @@ This branch is the **spike** for [issue #1](https://github.com/sbddesign/zipsque
 
 ## What it does
 
-A menu bar app (`zsq` in the menu bar, no Dock icon) with two push-to-talk keys. whisper.cpp transcribes the audio on this Mac.
+A menu bar app (a speech bubble with a Z in the menu bar, no Dock icon; `zsq` when run unbundled) with two push-to-talk keys. whisper.cpp transcribes the audio on this Mac.
 
 - **Hold Option+Space, say a command, let go.** zipsqueal acts on the app that was in front when you pressed the key. Speech that isn't a command does nothing: it is never typed. The readout says `no-match`.
 - **Hold Ctrl+Option+D to dictate.** What you say is typed into the field that had focus when you pressed the key.
@@ -55,7 +55,7 @@ On first launch macOS asks for **Accessibility** and **Microphone**. Grant both.
 
 **Why `signing-identity.sh`:** macOS ties those grants to the app's code signature. Without the script, `bundle.sh` signs ad hoc. An ad-hoc signature changes on every build, so each rebuild silently loses the grants (owner run 2 ran with every accessibility call refused for this reason). The script makes a self-signed code-signing certificate in its own keychain under `~/Library/Application Support/zipsqueal/signing`, and `bundle.sh` signs with it. The grant then survives rebuilds. It doesn't touch your login keychain, and `scripts/signing-identity.sh --remove` undoes it. If you set it up after granting with an ad-hoc build, remove Zipsqueal from System Settings › Privacy & Security › Accessibility and add it again once.
 
-**If Accessibility is missing,** the menu bar shows `zsq ⚠`, and the menu has **Grant Accessibility…**, which opens the right Settings pane. Commands that need it say `needs Accessibility (not granted)` instead of failing in confusing ways. `switch to` still works without it. The grant is re-checked every 2 seconds, so you don't need to relaunch.
+**If Accessibility is missing,** the menu bar icon shows ⚠ next to it, and the menu has **Grant Accessibility…**, which opens the right Settings pane. Commands that need it say `needs Accessibility (not granted)` instead of failing in confusing ways. `switch to` still works without it. The grant is re-checked every 2 seconds, so you don't need to relaunch.
 
 **Hotkey conflict:** Handy also uses Option+Space by default. Quit Handy or change its key before you start zipsqueal. Otherwise both apps react to the key. The dictation key, Ctrl+Option+D, avoids Handy's keys (Option+Space, Option+Shift+Space) and macOS's input-source keys (Ctrl+Space, Ctrl+Option+Space). To change either key:
 

@@ -26,7 +26,7 @@ scripts/check-no-network.sh
 
 The agents could not run this: they have no Accessibility permission.
 
-- [ ] Make sure Zipsqueal is not running (no `zsq` in the menu bar).
+- [ ] Make sure Zipsqueal is not running (no Z bubble in the menu bar).
 - [ ] **Open Terminal** too (it was missing from run 1), on a normal shell prompt.
 - [ ] **Quit and reopen** Brave, Buzz, Signal, Hermes, Obsidian and cmux. The flag stays on in an app until it quits, so a fresh launch is the only clean "before". Open each on a typical screen again.
 - [ ] Grant Terminal Accessibility (System Settings › Privacy & Security › Accessibility), then run:
@@ -51,11 +51,11 @@ open build/Zipsqueal.app
 ```
 
 - [ ] If Zipsqueal is already in System Settings › Privacy & Security › Accessibility from an earlier ad-hoc build, remove it with `–` first. That old grant belongs to a signature that no longer exists.
-- [ ] macOS asks for Accessibility for Zipsqueal. Grant it. Within 2 seconds the readout says "Accessibility granted. Ready.", and `zsq ⚠` turns into `zsq`.
-- [ ] **Rebuild check:** run `scripts/bundle.sh` again (it prints `signed with the local zipsqueal identity`), quit and reopen Zipsqueal. The menu bar shows `zsq` with no ⚠, and the log's launch line says `ax_trusted=true`. That means the grant survived the rebuild.
+- [ ] macOS asks for Accessibility for Zipsqueal. Grant it. Within 2 seconds the readout says "Accessibility granted. Ready.", and the ⚠ next to the menu bar icon goes away.
+- [ ] **Rebuild check:** run `scripts/bundle.sh` again (it prints `signed with the local zipsqueal identity`), quit and reopen Zipsqueal. The menu bar icon has no ⚠ next to it, and the log's launch line says `ax_trusted=true`. That means the grant survived the rebuild.
 - [ ] Hold Option+Space and say anything. macOS asks for Microphone. Allow it.
 - [ ] Ctrl+Option+D is the dictation key. If something else on your Mac already uses it, the readout says the hotkey failed. In that case relaunch with `--dictation-hotkey <other>`.
-- [ ] The readout in the top right corner says "zipsqueal ready". The `zsq` menu says "Ready: hold option+space".
+- [ ] The readout in the top right corner says "zipsqueal ready". The menu bar menu says "Ready: hold option+space".
 
 If the readout says the hotkey failed, or Handy also reacts when you hold Option+Space, Handy still has the key. Quit Handy and relaunch Zipsqueal.
 
@@ -140,6 +140,15 @@ scripts/summarize-log.py --since <the time you noted>
 - [ ] Paste the summary table into the "Measured latency" section of the report.
 - [ ] Fill in one row per app in the coverage table, using your ✓/✗/~ marks and the log's `result` column.
 - [ ] Note anything odd: the readout taking focus, typing landing in the wrong place, the first word cut off, the wrong app, etc.
+
+## 3b. Look and feel (#11, 3 min)
+
+- [ ] **P1** The menu bar shows the Z bubble icon, not `zsq`. Switch System Settings → Appearance between Light and Dark: the icon stays readable in both.
+- [ ] **P2** Hold the command key: a ● appears next to the icon (✎ for dictation, … while transcribing).
+- [ ] **P3** Menu → **About Zipsqueal** opens a window with the icon, "Version <commit or tag> (<build>)", the one-line description, "MIT License" and a repository link.
+- [ ] **P4** The readout card shows a coloured label: LISTENING (indigo), WORKING (yellow), DONE (green), NOTHING DONE (orange), PROBLEM (red). Long messages wrap instead of being cut off.
+- [ ] **P5** While the readout is up, keep typing in the app you were using: it never takes focus, and clicks pass through it.
+- [ ] **P6** Finder shows the icon on `build/Zipsqueal.app`.
 
 ## 4. Hand back
 

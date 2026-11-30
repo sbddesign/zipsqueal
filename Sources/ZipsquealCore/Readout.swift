@@ -2,8 +2,42 @@ import Foundation
 
 /// What a readout line is about. `ReadoutPanel` decides how each looks
 /// (#11); callers say which one they mean.
-public enum ReadoutState: String, Sendable {
+public enum ReadoutState: String, Sendable, CaseIterable {
     case info, listening, working, done, refused, error
+
+    /// The small label above the text. The state is spelled out, not only
+    /// coloured, so it reads without colour vision.
+    public var caption: String {
+        switch self {
+        case .info: "ZIPSQUEAL"
+        case .listening: "LISTENING"
+        case .working: "WORKING"
+        case .done: "DONE"
+        case .refused: "NOTHING DONE"
+        case .error: "PROBLEM"
+        }
+    }
+}
+
+extension Readout {
+    /// Splits a readout into its first line (shown large) and the rest
+    /// (shown small). A one-line readout has no detail.
+    public static func split(_ text: String) -> (headline: String, detail: String?) {
+        guard let nl = text.firstIndex(of: "\n") else { return (text, nil) }
+        let rest = text[text.index(after: nl)...].trimmingCharacters(in: .whitespacesAndNewlines)
+        return (String(text[..<nl]), rest.isEmpty ? nil : rest)
+    }
+
+    /// The About box version line from Info.plist's
+    /// CFBundleShortVersionString (git describe, set by bundle.sh) and
+    /// CFBundleVersion (commit count). An unbundled `swift run` has neither.
+    public static func versionLine(short: String?, build: String?) -> String {
+        switch (short, build) {
+        case let (s?, b?) where !s.isEmpty && !b.isEmpty: "Version \(s) (\(b))"
+        case let (s?, _) where !s.isEmpty: "Version \(s)"
+        default: "Development build (not bundled)"
+        }
+    }
 }
 
 extension Command {
@@ -22,7 +56,7 @@ extension Command {
 public enum Readout {
     /// Shown instead of anything when Accessibility is missing.
     public static let accessibilityMissing =
-        "Accessibility not granted: zipsqueal can't see or press anything. Open the zsq menu → Grant Accessibility…"
+        "Accessibility not granted: zipsqueal can't see or press anything. Open the zipsqueal menu (the Z bubble in the menu bar) → Grant Accessibility…"
 
     /// The readout line for a finished utterance. Skipped audio and filtered
     /// transcripts never show their text: whisper invents phantom URLs and
