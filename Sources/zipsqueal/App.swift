@@ -973,7 +973,9 @@ final class AppController: NSObject, NSApplicationDelegate {
             let ax = app.map { AXElement.app($0.processIdentifier) }
             let s = FocusSample(app: app, focus: ax.map { $0.focusRead(pressTime: true) },
                                 window: ax?.element(kAXFocusedWindowAttribute))
-            st.recordFocus(.init(sample: mark, capturedMs: captured, readStartMs: started, value: s))
+            // After every AX call: a read that stalled may have seen a later field.
+            let finished = Double(monotonicMs())
+            st.recordFocus(.init(sample: mark, capturedMs: captured, readStartMs: started, readEndMs: finished, value: s))
         }
         let cfg = config
         sessionQueue.async { [weak self] in

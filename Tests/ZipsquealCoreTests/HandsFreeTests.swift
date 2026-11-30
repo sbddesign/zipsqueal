@@ -176,7 +176,9 @@ final class HandsFreeEngineTests: XCTestCase {
 
 final class FocusTimelineTests: XCTestCase {
     typealias T = FocusTimeline<String>
-    private func o(_ s: Int, _ cap: Double, _ read: Double, _ v: String) -> T.Observation { .init(sample: s, capturedMs: cap, readStartMs: read, value: v) }
+    private func o(_ s: Int, _ cap: Double, _ read: Double, _ v: String, end: Double? = nil) -> T.Observation {
+        .init(sample: s, capturedMs: cap, readStartMs: read, readEndMs: end ?? read + 5, value: v)
+    }
 
     func testPromptReadIsTheTarget() {
         let log = [o(1600, 100, 102, "A"), o(3200, 200, 203, "A"), o(4800, 300, 301, "B")]
@@ -190,6 +192,18 @@ final class FocusTimelineTests: XCTestCase {
         let log = [o(1600, 100, 101, "A"), o(3200, 200, 900, "B")]
         XCTAssertEqual(T.target(at: 2000, in: log), .late)
         XCTAssertEqual(T.target(at: 1000, in: log), .found("A"), "earlier audio keeps its prompt read")
+    }
+
+    // #41 review round 3: the read starts on time, stalls inside AX for
+    // 700 ms, and returns field B after a switch from A: refuse.
+    func testPromptStartButLateCompletionIsRefused() {
+        let log = [o(1600, 100, 102, "B", end: 802)]
+        XCTAssertEqual(T.target(at: 1000, in: log), .late)
+        // A normal AX read (a few ms) still counts.
+        XCTAssertEqual(T.target(at: 1000, in: [o(1600, 100, 102, "A", end: 140)]), .found("A"))
+        // Finishing exactly at the limit counts; 1 ms over doesn't.
+        XCTAssertEqual(T.target(at: 1000, in: [o(1600, 100, 102, "A", end: 250)]), .found("A"))
+        XCTAssertEqual(T.target(at: 1000, in: [o(1600, 100, 102, "A", end: 251)]), .late)
     }
 
     func testNoReadYetIsMissing() {

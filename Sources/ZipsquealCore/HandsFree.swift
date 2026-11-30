@@ -270,24 +270,29 @@ public struct FocusTimeline<E: Equatable> {
     public struct Observation: Equatable {
         /// Samples received when the chunk was captured.
         public var sample: Int
-        /// Monotonic ms when the chunk was captured, and when the focus read began.
+        /// Monotonic ms when the chunk was captured, and when the focus read
+        /// began and finished (after every AX call it made: a read can start
+        /// at once, stall inside AX, and return a field switched to meanwhile).
         public var capturedMs: Double
         public var readStartMs: Double
+        public var readEndMs: Double
         public var value: E
-        public init(sample: Int, capturedMs: Double, readStartMs: Double, value: E) {
+        public init(sample: Int, capturedMs: Double, readStartMs: Double, readEndMs: Double, value: E) {
             self.sample = sample
             self.capturedMs = capturedMs
             self.readStartMs = readStartMs
+            self.readEndMs = readEndMs
             self.value = value
         }
     }
 
-    /// Longest a read may start after its chunk was captured and still count.
+    /// Longest a read may take to *finish* after its chunk was captured and
+    /// still count (#41 review: the deadline applies to completion).
     public static var maxDelayMs: Double { 150 }
 
     public enum Target: Equatable {
         case found(E)
-        /// The read for this audio started too late: focus may have moved.
+        /// The read for this audio started or finished too late: focus may have moved.
         case late
         /// No read covers this audio (yet, or it failed).
         case missing
@@ -297,7 +302,7 @@ public struct FocusTimeline<E: Equatable> {
     /// chunk that delivered it, if that read was prompt.
     public static func target(at sample: Int, in log: [Observation]) -> Target {
         guard let o = log.first(where: { $0.sample >= sample }) else { return .missing }
-        return o.readStartMs - o.capturedMs <= maxDelayMs ? .found(o.value) : .late
+        return max(o.readStartMs, o.readEndMs) - o.capturedMs <= maxDelayMs ? .found(o.value) : .late
     }
 }
 
