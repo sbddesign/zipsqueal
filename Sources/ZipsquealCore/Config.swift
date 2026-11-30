@@ -65,6 +65,17 @@ public struct Config: Sendable {
 
     public static let confirmSeconds = 5.0
 
+    /// Phrase lists earlier releases wrote out in full in the default config
+    /// file. A file that still has one of these unchanged gets the current
+    /// default instead, so new built-in phrases reach existing users.
+    public static let shippedDefaultPhrases: [Phrase: [[[String]]]] = [
+        // 0.1.0 (#13 config file .. #20)
+        .escape: [[["escape"], ["press", "escape"], ["cancel"]]],
+        .unfocus: [[["unfocus"], ["defocus"], ["blur"]]],
+        .showNumbers: [[["show", "numbers"], ["numbers"], ["show", "hints"], ["hints"]]],
+        .hideNumbers: [[["hide", "numbers"], ["hide", "hints"], ["close", "numbers"], ["no", "numbers"]]],
+    ]
+
     /// The built-in behaviour.
     public static let defaults = Config(
         commandHotkey: .default,
@@ -164,23 +175,12 @@ public enum ConfigLoader {
     /// The file written by `zipsqueal config init`: every default, spelled
     /// out, so an agent sees what can be changed.
     public static func defaultFileText() -> String {
-        func phraseList(_ p: [[String]]) -> String {
-            "[" + p.map { "\"\($0.joined(separator: " "))\"" }.joined(separator: ", ") + "]"
-        }
         let d = Config.defaults
-        let verbs = Config.Verb.allCases.map { "    \"\($0.rawValue)\": \(phraseList(d.verbs[$0]!))" }.joined(separator: ",\n")
-        let phrases = Config.Phrase.allCases.map { "    \"\($0.rawValue)\": \(phraseList(d.phrases[$0]!))" }.joined(separator: ",\n")
         return """
         {
           "version": 1,
-          "note": "zipsqueal config. Every section is optional; delete one to get the built-in default. Docs: docs/CONFIG.md. Check edits with: zipsqueal config check",
+          "note": "zipsqueal config. Every section is optional; a missing one uses the built-in default, which updates with zipsqueal. verbs and phrases are left out on purpose: add a section only to change it (copy the defaults from docs/CONFIG.md). Check edits with: zipsqueal config check",
           "hotkeys": { "command": "\(d.commandHotkey)", "dictation": "\(d.dictationHotkey)" },
-          "verbs": {
-        \(verbs)
-          },
-          "phrases": {
-        \(phrases)
-          },
           "bareAppNames": true,
           "apps": [
             { "name": "cmux", "aliases": ["seamux", "see mux"], "note": "example: spoken names for an app" }
@@ -281,7 +281,13 @@ private struct Validator {
                 checkKeys(p, Set(Config.Phrase.allCases.map(\.rawValue)), "phrases")
                 for ph in Config.Phrase.allCases {
                     guard p[ph.rawValue] != nil else { continue }
-                    if let list = phraseList(p[ph.rawValue], "phrases.\(ph.rawValue)") { c.phrases[ph] = list }
+                    if let list = phraseList(p[ph.rawValue], "phrases.\(ph.rawValue)") {
+                        // A list that is exactly an earlier release's default
+                        // was written by `config init`, not chosen: keep it
+                        // tracking the current default (#21).
+                        if Config.shippedDefaultPhrases[ph]?.contains(list) == true { continue }
+                        c.phrases[ph] = list
+                    }
                 }
             } else { issue("phrases", "must be an object") }
         }

@@ -8,7 +8,7 @@ zipsqueal config init     # write the default file (never overwrites)
 zipsqueal config check    # validate it; exit 0 when valid
 ```
 
-The app writes the default file on first launch. Edits apply right away: the app watches the file. If the file is invalid, the app keeps the last good config and the readout shows the first error. Set `ZSQ_CONFIG=/some/other.json` to use a different file.
+The app writes the default file on first launch. That file leaves `verbs` and `phrases` out, so they follow the built-in defaults as those improve. Add a section only to change it. A phrase list that still matches an earlier release's default exactly (written by 0.1.0's `config init`) is treated the same way. Edits apply right away: the app watches the file. If the file is invalid, the app keeps the last good config and the readout shows the first error. Set `ZSQ_CONFIG=/some/other.json` to use a different file.
 
 Here `zipsqueal` is the binary inside the bundle: `build/Zipsqueal.app/Contents/MacOS/zipsqueal`.
 

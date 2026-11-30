@@ -17,6 +17,25 @@ final class ConfigLoadTests: XCTestCase {
         }
     }
 
+    func testOldDefaultFileGetsNewPhrases() {
+        // #21: the owner's file, written by 0.1.0's `config init`, spells out
+        // the old unfocus list. It must still accept "unfocused".
+        let c = ok(#"{"version":1,"phrases":{"unfocus":["unfocus","defocus","blur"],"escape":["escape","press escape","cancel"]}}"#)
+        XCTAssertEqual(c.phrases[.unfocus], Config.defaults.phrases[.unfocus])
+        XCTAssertEqual(CommandGrammar(config: c).parse("Unfocused."), .unfocus)
+        XCTAssertEqual(CommandGrammar(config: c).parse("Escaped."), .escape)
+        // A list the user really changed is kept as is.
+        let u = ok(#"{"version":1,"phrases":{"unfocus":["unfocus","leave field"]}}"#)
+        XCTAssertEqual(u.phrases[.unfocus], [["unfocus"], ["leave", "field"]])
+        XCTAssertEqual(CommandGrammar(config: u).parse("Unfocused."), .noMatch(text: "Unfocused."))
+    }
+
+    func testDefaultFileLeavesVerbsAndPhrasesOut() throws {
+        let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(ConfigLoader.defaultFileText().utf8)) as? [String: Any])
+        XCTAssertNil(obj["verbs"])
+        XCTAssertNil(obj["phrases"])
+    }
+
     func testShippedDefaultFilePasses() {
         let c = ok(ConfigLoader.defaultFileText())
         XCTAssertEqual(c.verbs[.switch], Config.defaults.verbs[.switch])
