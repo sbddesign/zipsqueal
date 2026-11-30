@@ -106,14 +106,22 @@ enum Actions {
         }
         // Nothing to leave (#29: a second "unfocus" in Hermes found focus on
         // the page, where the first had put it, and reported "unsupported").
-        guard let field = s.focused else {
+        // A failed read is not "nothing focused" (#32 review).
+        let field: AXElement
+        switch unfocusStart(s.focusReadAtPress, roles: { ($0.role, $0.subrole) }) {
+        case let .leave(e):
+            field = e
+        case let .alreadyOff(e):
+            r.matched = "\(e.role) \(e.label ?? "")"
+            r.method = "none needed"
+            r.result = "ok (already unfocused: focus is on \(describe(e)), not a text field)"
+            return
+        case .nothingFocused:
+            r.method = "none needed"
             r.result = "ok (already unfocused: nothing has focus)"
             return
-        }
-        guard unfocusNeeded(role: field.role, subrole: field.subrole) else {
-            r.matched = "\(field.role) \(field.label ?? "")"
-            r.method = "none needed"
-            r.result = "ok (already unfocused: focus is on \(describe(field)), not a text field)"
+        case let .unknown(why):
+            r.result = "unsupported: couldn't read what had focus at key press (\(why)); nothing done"
             return
         }
         let pid = app.processIdentifier

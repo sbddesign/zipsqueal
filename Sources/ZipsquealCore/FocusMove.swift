@@ -69,6 +69,23 @@ public enum FocusMovePlan: Equatable, Sendable {
         onWebKitPage ? .allItemsTab : .tab
     }
 
+    /// WebKit browsers with a user setting that inverts Option-Tab: Safari's
+    /// "Press Tab to highlight each item" (WebKit `tabsToLinks`). With it on,
+    /// plain Tab visits every item and Option-Tab skips buttons and links;
+    /// with it off, the reverse. zipsqueal can't read Safari's setting
+    /// without a privacy prompt, so these keep plain Tab, as before #29.
+    /// WKWebView apps (Buzz) get WebKit's default, `tabFocusesLinks` off.
+    public static let webKitBrowsersWithTabSetting: Set<String> = [
+        "com.apple.Safari", "com.apple.SafariTechnologyPreview", "com.kagi.kagimacOS",
+    ]
+
+    /// Whether a WebKit app's pages get Option-Tab: everything but the
+    /// browsers whose Tab setting is the user's.
+    public static func webKitUsesOptionTab(bundleID: String?) -> Bool {
+        guard let bundleID else { return false }
+        return !webKitBrowsersWithTabSetting.contains(bundleID)
+    }
+
     /// Whether the keys go with Option held.
     public var option: Bool { self == .allItemsTab }
 

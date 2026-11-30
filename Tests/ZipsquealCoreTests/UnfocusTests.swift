@@ -46,4 +46,14 @@ final class UnfocusTests: XCTestCase {
         XCTAssertTrue(unfocusNeeded(role: "AXComboBox", subrole: nil))
         XCTAssertTrue(unfocusNeeded(role: "AXTextField", subrole: "AXSearchField"))
     }
+
+    // #32 review: a failed read must not become "already unfocused".
+    func testUnfocusStartKeepsFailedReadApartFromNoFocus() {
+        let roles: (String) -> (role: String, subrole: String?) = { ($0, nil) }
+        XCTAssertEqual(unfocusStart(FocusRead<String>.failed("cannotComplete"), roles: roles), .unknown("cannotComplete"))
+        XCTAssertEqual(unfocusStart(FocusRead<String>.none, roles: roles), .nothingFocused)
+        XCTAssertEqual(unfocusStart(nil as FocusRead<String>?, roles: roles), .unknown("focus at key press wasn't recorded"))
+        XCTAssertEqual(unfocusStart(FocusRead.element("AXWebArea"), roles: roles), .alreadyOff("AXWebArea"))
+        XCTAssertEqual(unfocusStart(FocusRead.element("AXTextArea"), roles: roles), .leave("AXTextArea"))
+    }
 }

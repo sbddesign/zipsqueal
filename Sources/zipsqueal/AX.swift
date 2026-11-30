@@ -134,6 +134,9 @@ struct AXSnapshot: @unchecked Sendable {
     /// something to walk, and may be re-read during the Electron refill).
     /// Commands that send keys check against this one; nil = unknown.
     var windowAtPress: AXElement? = nil
+    /// The press-time focus read, keeping "nothing focused" apart from "the
+    /// read failed" (which `focused` collapses into nil). nil = not recorded.
+    var focusReadAtPress: FocusRead<AXElement>? = nil
 
     var pressables: [AXNode] { nodes.filter { $0.pressable && $0.label != nil } }
 

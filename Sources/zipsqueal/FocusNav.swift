@@ -105,7 +105,7 @@ extension Actions {
             return
         }
         let env = AXFocusEnv(pid: app.processIdentifier, app: AXElement.app(app.processIdentifier),
-                             webKit: AXFlags.isWebKitFamily(app))
+                             webKit: AXFlags.isWebKitFamily(app) && FocusMovePlan.webKitUsesOptionTab(bundleID: app.bundleIdentifier))
         // The window captured at key press: a switch to another window of
         // the same app during transcription must not receive the keys.
         let out = FocusStepper.run(env, pid: app.processIdentifier, window: s.windowAtPress, forward: forward, count: count)
@@ -152,9 +152,12 @@ extension Actions {
 
     // MARK: helpers
 
-    /// Whether `e` sits inside a web page: an AXWebArea ancestor at any depth
-    /// (GitHub buttons can be 20+ levels down), stopping at the window.
+    /// Whether `e` is a web page or sits inside one: itself or an AXWebArea
+    /// ancestor at any depth (GitHub buttons can be 20+ levels down),
+    /// stopping at the window. The page itself counts: "unfocus" in Hermes
+    /// leaves focus on the AXWebArea, and "next" from there is on the page.
     static func isOnWebPage(_ e: AXElement) -> Bool {
+        if e.role == "AXWebArea" { return true }
         var cur = e.element(kAXParentAttribute)
         var depth = 0
         while let c = cur, depth < 64 {

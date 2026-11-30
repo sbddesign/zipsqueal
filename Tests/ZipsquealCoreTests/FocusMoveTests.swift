@@ -100,6 +100,12 @@ final class FocusMovePlanTests: XCTestCase {
         XCTAssertFalse(FocusMovePlan.vertical.option)
         XCTAssertEqual(FocusMovePlan.tab(onWebKitPage: true), .allItemsTab)
         XCTAssertEqual(FocusMovePlan.tab(onWebKitPage: false), .tab)
+        // #32 review: Safari's "Press Tab to highlight each item" inverts
+        // Option-Tab and can't be read, so Safari keeps plain Tab.
+        XCTAssertFalse(FocusMovePlan.webKitUsesOptionTab(bundleID: "com.apple.Safari"))
+        XCTAssertFalse(FocusMovePlan.webKitUsesOptionTab(bundleID: "com.apple.SafariTechnologyPreview"))
+        XCTAssertFalse(FocusMovePlan.webKitUsesOptionTab(bundleID: nil))
+        XCTAssertTrue(FocusMovePlan.webKitUsesOptionTab(bundleID: "xyz.block.buzz.desktop"))
         XCTAssertEqual(FocusMovePlan.tab.keys?.forward, 48)
         XCTAssertEqual(FocusMovePlan.tab.keys?.backwardShift, true)
         XCTAssertEqual(FocusMovePlan.vertical.keys?.backward, 126)
@@ -368,6 +374,20 @@ final class FocusStepperTests: XCTestCase {
         XCTAssertEqual(app.sent.map(\.0), [48, 48])
         XCTAssertEqual(app.options, [true, true], "Option held both ways")
         XCTAssertEqual(app.sent.map(\.1), [false, true], "previous adds Shift")
+    }
+
+    func testFromThePageItselfOnWebKitUsesOptionTab() {
+        // #32 review: after "unfocus" focus is on the AXWebArea; a button
+        // comes before the first text field. "next" must reach the button.
+        let app = FakeFocusApp()
+        app.web = true // the fake's isOnWebPage covers the page element itself
+        app.webKit = true
+        app.focus = .element("page")
+        app.roles = ["page": "AXWebArea", "field": "AXTextField"]
+        app.onKey = [{ app.focus = .element(app.options.last == true ? "button" : "field") }]
+        let out = FocusStepper.run(app, pid: 10, window: "W", forward: true, count: 1)
+        XCTAssertEqual(out.landedOn, "button")
+        XCTAssertEqual(app.options, [true])
     }
 
     func testWebKitArrowFallbackUsesOptionTab() {

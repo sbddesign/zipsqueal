@@ -20,7 +20,7 @@ enum FocusProbe {
         }
         let axApp = AXElement.app(app.processIdentifier)
         pid = app.processIdentifier
-        webKit = AXFlags.isWebKitFamily(app)
+        webKit = AXFlags.isWebKitFamily(app) && FocusMovePlan.webKitUsesOptionTab(bundleID: app.bundleIdentifier)
         print("app: \(app.localizedName ?? "?") (\(app.bundleIdentifier ?? "?")), front: \(Actions.focusedApp()?.processIdentifier == app.processIdentifier)")
         switch axApp.focusRead() {
         case let .element(e): report("focused", e)
@@ -46,10 +46,12 @@ enum FocusProbe {
         Thread.sleep(forTimeInterval: 0.6)
         let grammar = CommandGrammar(config: (try? ConfigStore().load().get()) ?? Config.defaults)
         for line in script.split(separator: ";").map({ $0.trimmingCharacters(in: .whitespaces) }) where !line.isEmpty {
-            let pressFocus = axApp.element(kAXFocusedUIElementAttribute)
+            let pressRead = axApp.focusRead()
+            let pressFocus: AXElement? = if case let .element(e) = pressRead { e } else { nil }
             let pressWindow = axApp.element(kAXFocusedWindowAttribute)
             var snap = AXSnapshot.take(app: app, focusedAtPress: pressFocus)
             snap.windowAtPress = pressWindow
+            snap.focusReadAtPress = pressRead
             let cmd = grammar.parse(line, appNames: [], frontApp: app.localizedName)
             var r = ActionRecord(time: Date(), transcript: line, command: cmd.logName, result: "")
             Actions.run(cmd, snapshot: snap, record: &r)

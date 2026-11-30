@@ -69,6 +69,29 @@ public func unfocusNeeded(role: String, subrole: String?) -> Bool {
     unfocusTextRoles.contains(role) || subrole == "AXSearchField"
 }
 
+/// Where "unfocus" starts, from the press-time focus read.
+public enum UnfocusStart<E: Equatable>: Equatable {
+    /// Focus is in text: leave it.
+    case leave(E)
+    /// Focus is on something that isn't text: nothing to do.
+    case alreadyOff(E)
+    /// The app reported no focused element: nothing to do.
+    case nothingFocused
+    /// The read failed (or wasn't taken): unknown, so neither act nor claim success.
+    case unknown(String)
+}
+
+public func unfocusStart<E: Equatable>(_ read: FocusRead<E>?, roles: (E) -> (role: String, subrole: String?)) -> UnfocusStart<E> {
+    switch read {
+    case nil: return .unknown("focus at key press wasn't recorded")
+    case .none?: return .nothingFocused
+    case let .failed(why)?: return .unknown(why)
+    case let .element(e)?:
+        let r = roles(e)
+        return unfocusNeeded(role: r.role, subrole: r.subrole) ? .leave(e) : .alreadyOff(e)
+    }
+}
+
 /// Before each `unfocus` fallback: is the destination still the one from key
 /// press? The user may have switched apps or windows while transcription
 /// or an earlier fallback ran; a key event must never land elsewhere.
