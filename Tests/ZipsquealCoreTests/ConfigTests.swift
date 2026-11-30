@@ -43,6 +43,11 @@ final class ConfigLoadTests: XCTestCase {
         let d = ok(#"{"version":1,"commands":[{"say":["escaped"],"keys":"cmd+e"}]}"#)
         XCTAssertEqual(CommandGrammar(config: d).parse("Escaped."), .macro(0))
         XCTAssertEqual(CommandGrammar(config: d).parse("escape"), .escape)
+        // Every phrase case must be in builtInBefore21 or be newer: guard
+        // against a future case accidentally inheriting "already built in".
+        for ph in Config.Phrase.allCases where Config.builtInBefore21[ph] != nil {
+            XCTAssertTrue(Config.builtInBefore21[ph]!.isSubset(of: Set(Config.defaults.phrases[ph] ?? [])), "\(ph)")
+        }
         // A configured app alias keeps switching apps (review of c90c88d).
         let a = ok(#"{"version":1,"apps":[{"name":"Signal","aliases":["unfocused"]}]}"#)
         XCTAssertEqual(CommandGrammar(config: a).parse("Unfocused.", appNames: ["Signal"]), .switchTo(app: "Signal"))

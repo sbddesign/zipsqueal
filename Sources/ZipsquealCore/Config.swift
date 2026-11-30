@@ -68,6 +68,21 @@ public struct Config: Sendable {
     /// Phrase lists earlier releases wrote out in full in the default config
     /// file. A file that still has one of these unchanged gets the current
     /// default instead, so new built-in phrases reach existing users.
+    /// Every built-in phrase entry that existed before #21. Entries added
+    /// since (here, or by any later release: new `Phrase` cases included)
+    /// are not in this table, so they give way to the user's own bindings
+    /// instead of breaking a file that used to load. When adding built-in
+    /// phrases, don't add them here.
+    public static let builtInBefore21: [Phrase: Set<[String]>] = [
+        .nextField: [["next", "field"]],
+        .previousField: [["previous", "field"], ["prev", "field"], ["last", "field"]],
+        .escape: [["escape"], ["press", "escape"], ["cancel"]],
+        .unfocus: [["unfocus"], ["defocus"], ["blur"]],
+        .showNumbers: [["show", "numbers"], ["numbers"], ["show", "hints"], ["hints"]],
+        .hideNumbers: [["hide", "numbers"], ["hide", "hints"], ["close", "numbers"], ["no", "numbers"]],
+        .about: [["about", "zipsqueal"], ["about", "zip", "squeal"], ["about", "zipsquil"]],
+    ]
+
     public static let shippedDefaultPhrases: [Phrase: [[[String]]]] = [
         // 0.1.0 (#13 config file .. #20)
         .escape: [[["escape"], ["press", "escape"], ["cancel"]]],
@@ -438,8 +453,7 @@ private struct Validator {
             (c.verbs[v] ?? []).filter { Config.defaults.verbs[v]?.contains($0) != true }
         }
         for ph in Config.Phrase.allCases where !userPhrases.contains(ph) {
-            // Phrases with no older list recorded haven't changed since 0.1.0.
-            let older = Set((Config.shippedDefaultPhrases[ph] ?? [Config.defaults.phrases[ph] ?? []]).flatMap { $0 })
+            let older = Config.builtInBefore21[ph] ?? [] // a phrase added later has no older entries: all of it yields
             c.phrases[ph] = (c.phrases[ph] ?? []).filter { words in
                 older.contains(words)
                     || (!claimed.contains(words) && !addedVerbs.contains { words.count > $0.count && words.starts(with: $0) })
