@@ -54,23 +54,24 @@ if [ "$install" = 1 ]; then
   step "install to $dest"
   # Copy into a unique staging folder next to the target (same volume), so
   # concurrent runs never share it, then put it in place in one step: a
-  # rename when there is no app yet, an atomic swap (renamex_np
-  # RENAME_SWAP) when there is. The old app stays whole until the swap.
+  # exclusive rename when there is no app yet (RENAME_EXCL), an atomic
+  # swap (RENAME_SWAP) when there is. The old app stays whole throughout.
   stage="$(mktemp -d "$dest/.Zipsqueal-install.XXXXXX")"
   trap 'rm -rf "$stage"' EXIT
   ditto "$app" "$stage/Zipsqueal.app"
-  if [ -e "$dest/Zipsqueal.app" ]; then
-    /usr/bin/python3 -I - "$stage/Zipsqueal.app" "$dest/Zipsqueal.app" <<'PY'
-import ctypes, os, sys
+  /usr/bin/python3 -I - "$stage/Zipsqueal.app" "$dest/Zipsqueal.app" <<'PY'
+import ctypes, errno, os, sys
 libc = ctypes.CDLL(None, use_errno=True)
-if libc.renamex_np(os.fsencode(sys.argv[1]), os.fsencode(sys.argv[2]), 0x2) != 0:  # RENAME_SWAP
+src, dst = os.fsencode(sys.argv[1]), os.fsencode(sys.argv[2])
+RENAME_SWAP, RENAME_EXCL = 0x2, 0x4
+# First install: exclusive rename, so two installers racing can't nest one
+# app inside the other. If an app is already there, swap atomically.
+if libc.renamex_np(src, dst, RENAME_EXCL) != 0:
     e = ctypes.get_errno()
-    sys.exit("install: couldn't swap in the new app: " + os.strerror(e))
+    if e != errno.EEXIST or libc.renamex_np(src, dst, RENAME_SWAP) != 0:
+        sys.exit("install: couldn't put the new app in place: " + os.strerror(ctypes.get_errno()))
 PY
-    # The old app is now at the staging path; the trap removes it.
-  else
-    mv "$stage/Zipsqueal.app" "$dest/Zipsqueal.app"
-  fi
+  # After a swap the old app sits in the staging folder; the trap removes it.
   rm -rf "$stage"; trap - EXIT
   app="$dest/Zipsqueal.app"
   echo "installed $app"
