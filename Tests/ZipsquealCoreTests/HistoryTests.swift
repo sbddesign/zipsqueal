@@ -361,3 +361,38 @@ final class CopyLastTests: XCTestCase {
         XCTAssertEqual(written, ["two"])
     }
 }
+
+/// "show history" / "copy last" arrived after 0.1.0, so under #24's rule
+/// they give way to anything a user's file already claims.
+final class HistoryPhrasesGiveWayTests: XCTestCase {
+    private func load(_ json: String) throws -> Config { try ConfigLoader.load(json).get() }
+
+    func testUserMacroCopyLastKeepsItsBinding() throws {
+        let c = try load(#"{"version":1,"commands":[{"say":["copy last"],"keys":"cmd+c"}]}"#)
+        let g = CommandGrammar(config: c)
+        XCTAssertEqual(g.parse("Copy last."), .macro(0))
+        XCTAssertEqual(g.parse("copy that"), .copyLast)
+        XCTAssertEqual(g.parse("show history"), .showHistory)
+    }
+
+    func testUserMacroHistoryKeepsItsBinding() throws {
+        let c = try load(#"{"version":1,"commands":[{"say":["history"],"keys":"cmd+y"}]}"#)
+        let g = CommandGrammar(config: c)
+        XCTAssertEqual(g.parse("History."), .macro(0))
+        XCTAssertEqual(g.parse("show history"), .showHistory)
+    }
+
+    func testAppAliasHistoryKeepsItsBinding() throws {
+        let c = try load(#"{"version":1,"apps":[{"name":"Safari","aliases":["history"]}]}"#)
+        let g = CommandGrammar(config: c)
+        XCTAssertEqual(g.parse("history", appNames: ["Safari"]), .switchTo(app: "Safari"))
+        XCTAssertEqual(g.parse("open history", appNames: ["Safari"]), .showHistory)
+    }
+
+    func testOwnPhraseListStillWins() throws {
+        let c = try load(#"{"version":1,"phrases":{"copyLast":["grab that"]}}"#)
+        let g = CommandGrammar(config: c)
+        XCTAssertEqual(g.parse("grab that"), .copyLast)
+        XCTAssertNotEqual(g.parse("copy last"), .copyLast)
+    }
+}
