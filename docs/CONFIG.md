@@ -33,7 +33,8 @@ JSON has no comments, so every object can carry a `"note"` string, which zipsque
     "escape": ["escape", "press escape", "cancel"],
     "unfocus": ["unfocus", "defocus", "blur"],
     "showNumbers": ["show numbers", "numbers", "show hints", "hints"],
-    "hideNumbers": ["hide numbers", "hide hints", "close numbers", "no numbers"]
+    "hideNumbers": ["hide numbers", "hide hints", "close numbers", "no numbers"],
+    "about": ["about zipsqueal", "about zip squeal", "about zipsquil"]
   },
   "bareAppNames": true,
   "apps": [

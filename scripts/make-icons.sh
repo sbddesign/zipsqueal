@@ -1,7 +1,8 @@
 #!/bin/sh
 # Regenerates the committed icon files from their SVG sources:
 #   assets/icon.svg    -> assets/AppIcon.icns  (app icon, About box, Finder)
-#   assets/menubar.svg -> assets/menubar.pdf   (menu bar template image)
+#   (assets/menubar.svg is the reference drawing for the menu bar icon,
+#   which MenuBarIcon draws in code; see About.swift and #19.)
 # Only needed when the artwork changes; bundle.sh just copies the results.
 # Needs rsvg-convert (brew install librsvg) and iconutil (ships with macOS).
 set -eu
@@ -18,5 +19,4 @@ for s in 16 32 128 256 512; do
   rsvg-convert -w "$d" -h "$d" assets/icon.svg -o "$set_dir/icon_${s}x${s}@2x.png"
 done
 iconutil -c icns "$set_dir" -o assets/AppIcon.icns
-rsvg-convert -f pdf assets/menubar.svg -o assets/menubar.pdf
-echo "wrote assets/AppIcon.icns assets/menubar.pdf"
+echo "wrote assets/AppIcon.icns"

@@ -80,3 +80,15 @@ final class ReadoutStyleTests: XCTestCase {
         XCTAssertEqual(Readout.versionLine(short: "", git: nil), "Development build (not bundled)")
     }
 }
+
+final class AboutCommandTests: XCTestCase {
+    func testSpokenAboutParses() {
+        let g = CommandGrammar()
+        for t in ["About Zipsqueal", "about zipsqueal.", "About zip squeal", "about zipsquil"] {
+            XCTAssertEqual(g.parse(t), .about, t)
+        }
+        XCTAssertNotEqual(g.parse("about"), .about)
+        XCTAssertFalse(Command.about.needsAccessibility)
+        XCTAssertEqual(Command.about.logName, "about")
+    }
+}

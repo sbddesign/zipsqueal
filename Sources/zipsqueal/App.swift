@@ -238,6 +238,10 @@ final class AppController: NSObject, NSApplicationDelegate {
             r.method = "overlay"
             r.result = "ok"
             DispatchQueue.main.async { self.showOverlay(h) }
+        case .about:
+            r.result = "ok"
+            r.method = "about panel"
+            DispatchQueue.main.async { About.show() }
         case .hideNumbers:
             r.result = hints == nil ? "skipped: no numbers shown" : "ok"
             r.method = "overlay"
@@ -432,7 +436,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// The menu bar shows the mark (or "zsq" when unbundled) plus a state
+    /// The menu bar shows the mark (or "zsq" if it can't be drawn) plus a state
     /// sign: ● command, ✎ dictation, … working, ⚠ no Accessibility.
     private func setBarMark(_ sign: String) {
         guard let button = statusItem.button else { return }
@@ -444,6 +448,13 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     @objc private func showAbout() { About.show() }
+
+    /// Opening the app again (Finder, Spotlight, `open`) while it runs
+    /// shows About: a way in when the menu bar item is hidden (#19).
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        About.show()
+        return false
+    }
 
     @objc private func openLog() { NSWorkspace.shared.open(log.url) }
 

@@ -24,6 +24,7 @@ Commands (Option+Space):
 | `unfocus` (or `defocus`) | takes focus out of the current text field. It tries, in order, clearing the field's focus, focusing the window, focusing the page (web and Electron apps), and Shift-Tab (web fields only), and checks after each one. The log's `method` shows what worked in each app. If nothing does, it says `unsupported`. You never need it just to switch apps: say the app name |
 | `show numbers` (or `numbers`) | draws a numbered badge on every button, link and text field in the front window |
 | `pick <N>` ("pick 12", "pick twelve") | presses that numbered element, or focuses it if it's a text field, then hides the numbers |
+| `about zipsqueal` | opens About Zipsqueal (version, licence). So does opening the app again while it runs, if the menu bar icon is hidden |
 | `hide numbers` | hides them; so do the Esc key and saying "escape" while they're shown |
 | `type <text>` | types the text |
 | anything else | nothing; the readout says `no-match` and suggests the command that would have worked |

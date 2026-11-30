@@ -47,6 +47,7 @@
         "unfocus": { "$ref": "#/$defs/phrases" },
         "showNumbers": { "$ref": "#/$defs/phrases" },
         "hideNumbers": { "$ref": "#/$defs/phrases" },
+        "about": { "$ref": "#/$defs/phrases" },
         "note": { "$ref": "#/$defs/note" }
       }
     },

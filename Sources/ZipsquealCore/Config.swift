@@ -23,7 +23,7 @@ public struct Config: Sendable {
     }
 
     public enum Phrase: String, CaseIterable, Sendable {
-        case nextField, previousField, escape, unfocus, showNumbers, hideNumbers
+        case nextField, previousField, escape, unfocus, showNumbers, hideNumbers, about
 
         public var command: Command {
             switch self {
@@ -33,6 +33,7 @@ public struct Config: Sendable {
             case .unfocus: .unfocus
             case .showNumbers: .showNumbers
             case .hideNumbers: .hideNumbers
+            case .about: .about
             }
         }
     }
@@ -82,6 +83,7 @@ public struct Config: Sendable {
             .unfocus: [["unfocus"], ["defocus"], ["blur"]],
             .showNumbers: [["show", "numbers"], ["numbers"], ["show", "hints"], ["hints"]],
             .hideNumbers: [["hide", "numbers"], ["hide", "hints"], ["close", "numbers"], ["no", "numbers"]],
+            .about: [["about", "zipsqueal"], ["about", "zip", "squeal"], ["about", "zipsquil"]],
         ],
         bareAppNames: true,
         apps: [],
