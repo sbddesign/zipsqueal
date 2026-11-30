@@ -19,10 +19,19 @@ public enum NotchCheck {
         return !inside(left) && !inside(right)
     }
 
-    /// The notice, and whether to show it: at most once per launch, never
-    /// after the person chose "Don't show again".
-    public static func shouldNotify(hidden: Bool, shownThisLaunch: Bool, suppressed: Bool) -> Bool {
-        hidden && !shownThisLaunch && !suppressed
+    public enum Decision: Equatable, Sendable {
+        case show
+        /// Hidden, but a recording or command is in progress: check again later.
+        case later
+        case none
+    }
+
+    /// Whether to show the notice now. At most once per launch, and never
+    /// again once it has been dismissed (any dismissal counts, #39 review).
+    /// While zipsqueal is busy it waits instead of giving up for the launch.
+    public static func decide(hidden: Bool, dismissed: Bool, shownThisLaunch: Bool, busy: Bool) -> Decision {
+        guard hidden, !dismissed, !shownThisLaunch else { return .none }
+        return busy ? .later : .show
     }
 
     public static let message = "The Z is hidden behind the notch."

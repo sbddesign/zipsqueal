@@ -24,10 +24,22 @@ final class NotchCheckTests: XCTestCase {
         XCTAssertFalse(NotchCheck.isHidden(item: .zero, left: left, right: right), "no frame yet is not hidden")
     }
 
-    func testNotifyOncePerLaunchUnlessSuppressed() {
-        XCTAssertTrue(NotchCheck.shouldNotify(hidden: true, shownThisLaunch: false, suppressed: false))
-        XCTAssertFalse(NotchCheck.shouldNotify(hidden: true, shownThisLaunch: true, suppressed: false))
-        XCTAssertFalse(NotchCheck.shouldNotify(hidden: true, shownThisLaunch: false, suppressed: true))
-        XCTAssertFalse(NotchCheck.shouldNotify(hidden: false, shownThisLaunch: false, suppressed: false))
+    func testDecision() {
+        XCTAssertEqual(NotchCheck.decide(hidden: true, dismissed: false, shownThisLaunch: false, busy: false), .show)
+        XCTAssertEqual(NotchCheck.decide(hidden: true, dismissed: false, shownThisLaunch: true, busy: false), .none, "once per launch")
+        XCTAssertEqual(NotchCheck.decide(hidden: false, dismissed: false, shownThisLaunch: false, busy: false), .none)
+        // #39 review: a recording at the check waits rather than cancelling the launch's notice…
+        XCTAssertEqual(NotchCheck.decide(hidden: true, dismissed: false, shownThisLaunch: false, busy: true), .later)
+        // …and the retry re-reads the geometry: room made meanwhile means no notice.
+        XCTAssertEqual(NotchCheck.decide(hidden: false, dismissed: false, shownThisLaunch: false, busy: false), .none)
+    }
+
+    func testDismissedNeverReturnsOnALaterLaunch() {
+        // Launch 1: shown, then dismissed with OK (persisted). Launch 2: still hidden.
+        var dismissed = false
+        XCTAssertEqual(NotchCheck.decide(hidden: true, dismissed: dismissed, shownThisLaunch: false, busy: false), .show)
+        dismissed = true
+        XCTAssertEqual(NotchCheck.decide(hidden: true, dismissed: dismissed, shownThisLaunch: false, busy: false), .none)
+        XCTAssertEqual(NotchCheck.decide(hidden: true, dismissed: dismissed, shownThisLaunch: false, busy: true), .none)
     }
 }

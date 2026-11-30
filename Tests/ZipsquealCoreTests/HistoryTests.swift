@@ -426,4 +426,16 @@ final class HistoryPhrasesGiveWayTests: XCTestCase {
         XCTAssertEqual(CommandGrammar(config: m).parse("zipsqueal settings"), .macro(0))
         XCTAssertEqual(CommandGrammar(config: m).parse("open zipsqueal settings"), .showSettings)
     }
+
+    // #39 review: "open <alias>" keeps reaching an app aliased like the new phrase.
+    func testSwitchVerbPlusAliasKeepsItsApp() throws {
+        for bare in [true, false] {
+            let c = try load(#"{"version":1,"bareAppNames":\#(bare),"apps":[{"name":"Hermes","aliases":["zip squeal settings"]}]}"#)
+            let g = CommandGrammar(config: c)
+            XCTAssertEqual(g.parse("open zip squeal settings", appNames: ["Hermes"]), .switchTo(app: "Hermes"), "bare \(bare)")
+            XCTAssertEqual(g.parse("go to zip squeal settings", appNames: ["Hermes"]), .switchTo(app: "Hermes"), "bare \(bare)")
+            // Spellings the alias doesn't cover still open Settings.
+            XCTAssertEqual(g.parse("open zipsqueal settings", appNames: ["Hermes"]), .showSettings, "bare \(bare)")
+        }
+    }
 }

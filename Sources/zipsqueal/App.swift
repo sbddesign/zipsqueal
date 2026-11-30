@@ -587,30 +587,34 @@ final class AppController: NSObject, NSApplicationDelegate {
     // MARK: Notch
 
     private var notchNoticeShown = false
-    static let notchNoticeSuppressedKey = "notchNoticeSuppressed"
+    static let notchNoticeDismissedKey = "notchNoticeDismissed"
 
     /// A full menu bar pushes new items behind the camera notch, where macOS
-    /// still counts them as visible. Say so once per launch, with the way
-    /// out, unless the person chose "Don't show again".
+    /// still counts them as visible. Say so once, with the way out. Any
+    /// dismissal is final. While a recording or command is running, look
+    /// again in 2 s, re-reading where the Z is.
     private func checkNotch() {
         guard let window = statusItem.button?.window, let screen = window.screen else { return }
-        let hidden = NotchCheck.isHidden(item: window.frame, left: screen.auxiliaryTopLeftArea,
-                                         right: screen.auxiliaryTopRightArea)
-        let suppressed = UserDefaults.standard.bool(forKey: Self.notchNoticeSuppressedKey)
-        if hidden { log.note("menu bar item is behind the notch (x \(Int(window.frame.minX))-\(Int(window.frame.maxX))); notice \(suppressed ? "suppressed" : "shown")") }
-        guard NotchCheck.shouldNotify(hidden: hidden, shownThisLaunch: notchNoticeShown, suppressed: suppressed),
-              !recording else { return }
-        notchNoticeShown = true
-        let alert = NSAlert()
-        alert.messageText = NotchCheck.message
-        alert.informativeText = NotchCheck.detail
-        alert.addButton(withTitle: "OK")
-        alert.showsSuppressionButton = true
-        alert.suppressionButton?.title = "Don\u{2019}t show again"
-        NSApp.activate(ignoringOtherApps: true)
-        alert.runModal()
-        if alert.suppressionButton?.state == .on {
-            UserDefaults.standard.set(true, forKey: Self.notchNoticeSuppressedKey)
+        let frame = window.frame
+        let hidden = NotchCheck.isHidden(item: frame, left: screen.auxiliaryTopLeftArea, right: screen.auxiliaryTopRightArea)
+        let dismissed = UserDefaults.standard.bool(forKey: Self.notchNoticeDismissedKey)
+        switch NotchCheck.decide(hidden: hidden, dismissed: dismissed, shownThisLaunch: notchNoticeShown,
+                                 busy: recording || busy || hotkeysSuspended) {
+        case .none:
+            return
+        case .later:
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.checkNotch() }
+        case .show:
+            notchNoticeShown = true
+            log.note("menu bar item is behind the notch (x \(Int(frame.minX))-\(Int(frame.maxX))); showing the notice")
+            let alert = NSAlert()
+            alert.messageText = NotchCheck.message
+            alert.informativeText = NotchCheck.detail
+            alert.addButton(withTitle: "OK")
+            NSApp.activate(ignoringOtherApps: true)
+            alert.runModal()
+            UserDefaults.standard.set(true, forKey: Self.notchNoticeDismissedKey)
+            log.note("notch notice dismissed; it won't show again")
         }
     }
 

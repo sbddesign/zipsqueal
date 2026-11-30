@@ -584,6 +584,14 @@ private struct Validator {
                 claimed.insert(Normalize.words(a.name))
             }
         }
+        // "<switch verb> <alias>" ("open zip squeal settings") reaches an
+        // aliased app whether or not bare app names are on; a new built-in
+        // phrase spelling that whole form must not take it over (#39 review).
+        for a in c.apps {
+            for name in a.aliases + [Normalize.words(a.name)] {
+                for verb in c.verbs[.switch] ?? [] { claimed.insert(verb + name) }
+            }
+        }
         let addedVerbs = Config.Verb.allCases.filter(userVerbs.contains).flatMap { v in
             (c.verbs[v] ?? []).filter { Config.defaults.verbs[v]?.contains($0) != true }
         }
