@@ -123,7 +123,9 @@ public struct Config: Sendable {
             .hideNumbers: [["hide", "numbers"], ["hide", "number"], ["hide", "the", "numbers"], ["hide", "hints"],
                            ["close", "numbers"], ["no", "numbers"]],
             .about: [["about", "zipsqueal"], ["about", "zip", "squeal"], ["about", "zipsquil"]],
-            .showHistory: [["show", "history"], ["history"], ["open", "history"]],
+            // No "open history": "open" is a switch verb, and "open <alias>"
+            // must keep reaching an app aliased "history".
+            .showHistory: [["show", "history"], ["history"]],
             .copyLast: [["copy", "last"], ["copy", "that"], ["copy", "the", "last", "one"]],
         ],
         bareAppNames: true,

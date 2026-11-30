@@ -110,7 +110,7 @@ final class HistoryTests: XCTestCase {
 
     func testPhrasesParse() {
         let g = CommandGrammar()
-        for t in ["Show history.", "history", "open history"] { XCTAssertEqual(g.parse(t), .showHistory, t) }
+        for t in ["Show history.", "history"] { XCTAssertEqual(g.parse(t), .showHistory, t) }
         for t in ["Copy last.", "copy that", "copy the last one"] { XCTAssertEqual(g.parse(t), .copyLast, t) }
         XCTAssertEqual(Command.copyLast.logName, "copy-last")
         XCTAssertEqual(Command.showHistory.logName, "show-history")
@@ -386,7 +386,17 @@ final class HistoryPhrasesGiveWayTests: XCTestCase {
         let c = try load(#"{"version":1,"apps":[{"name":"Safari","aliases":["history"]}]}"#)
         let g = CommandGrammar(config: c)
         XCTAssertEqual(g.parse("history", appNames: ["Safari"]), .switchTo(app: "Safari"))
-        XCTAssertEqual(g.parse("open history", appNames: ["Safari"]), .showHistory)
+        // The switch verb keeps its explicit app target.
+        XCTAssertEqual(g.parse("open history", appNames: ["Safari"]), .switchTo(app: "Safari"))
+        XCTAssertEqual(g.parse("show history", appNames: ["Safari"]), .showHistory)
+    }
+
+    func testOpenAliasKeepsAppTargetWithoutBareNames() throws {
+        let c = try load(#"{"version":1,"bareAppNames":false,"apps":[{"name":"Safari","aliases":["history"]}]}"#)
+        let g = CommandGrammar(config: c)
+        XCTAssertEqual(g.parse("open history", appNames: ["Safari"]), .switchTo(app: "Safari"))
+        XCTAssertEqual(g.parse("go to history", appNames: ["Safari"]), .switchTo(app: "Safari"))
+        XCTAssertEqual(g.parse("show history", appNames: ["Safari"]), .showHistory)
     }
 
     func testOwnPhraseListStillWins() throws {
