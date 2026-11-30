@@ -394,7 +394,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func syncToggleTimer() {
         if ptt.wantsEscape {
             guard toggleTimer == nil else { return }
-            toggleTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+            toggleTimer = commonModesTimer(interval: 0.25) { [weak self] in
                 guard let self else { return }
                 self.handle(self.ptt.tick(now: self.nowSeconds()))
             }
@@ -407,6 +407,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     /// Esc or "cancel" during a toggle recording: stop the mic, keep nothing.
     private func discardRecording(_ mode: Mode) {
         guard recording, mode == self.mode else { return }
+        // Also called by abort() mid-hold; make sure the timer stops too.
         recording = false
         _ = recorder.stop()
         work.async { self.snapshot = nil }
@@ -573,7 +574,9 @@ final class AppController: NSObject, NSApplicationDelegate {
     // MARK: Settings
 
     @objc private func showSettings() {
-        if recording { handle(ptt.cancel()) } // don't record into a settings change
+        // Stop any recording, hold or toggle, before the keys go away: a held
+        // key's release would never arrive once it is unregistered.
+        handle(ptt.abort())
         if settings == nil {
             settings = SettingsWindow(store: store, onClose: { [weak self] in self?.settingsClosed() })
         }

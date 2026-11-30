@@ -105,7 +105,7 @@ final class ConfigStoreSaveTests: XCTestCase {
         try FileManager.default.setAttributes([.posixPermissions: 0o640], ofItemAtPath: url.path)
         let store = ConfigStore(url: url)
         let stamp = store.currentStamp()
-        XCTAssertEqual(store.save(#"{"version":1,"vocabulary":["a"]}"#, ifUnchangedSince: stamp), .saved)
+        XCTAssertEqual(store.save(#"{"version":1,"vocabulary":["a"]}"#, ifUnchangedSince: stamp), .saved(stamp: store.currentStamp()))
         XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), #"{"version":1,"vocabulary":["a"]}"#)
         XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int, 0o640)
         let leftovers = try FileManager.default.contentsOfDirectory(atPath: dir.path).filter { $0.hasSuffix(".tmp") }
@@ -115,8 +115,25 @@ final class ConfigStoreSaveTests: XCTestCase {
     func testNewFileIs0600() throws {
         let url = dir.appendingPathComponent("config.json")
         let store = ConfigStore(url: url)
-        XCTAssertEqual(store.save(#"{"version":1}"#, ifUnchangedSince: store.currentStamp()), .saved)
+        guard case .saved = store.save(#"{"version":1}"#, ifUnchangedSince: store.currentStamp()) else { return XCTFail() }
         XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int, 0o600)
+    }
+
+    func testSecondSaveSeesAnEditMadeRightAfterTheFirst() throws {
+        // Review of 7ff8e2c: Save, an editor writes, Save again. The second
+        // save must use the stamp of what the first one wrote, not a fresh
+        // read that would include the editor's change.
+        let url = dir.appendingPathComponent("config.json")
+        try Data(#"{"version":1}"#.utf8).write(to: url)
+        let store = ConfigStore(url: url)
+        guard case let .saved(written) = store.save(#"{"version":1,"note":"settings 1"}"#, ifUnchangedSince: store.currentStamp()) else {
+            return XCTFail("first save")
+        }
+        XCTAssertEqual(written, store.currentStamp(), "the returned stamp is the file now on disk")
+        Thread.sleep(forTimeInterval: 0.01)
+        try Data(#"{"version":1,"note":"editor"}"#.utf8).write(to: url, options: .atomic) // between the two saves
+        XCTAssertEqual(store.save(#"{"version":1,"note":"settings 2"}"#, ifUnchangedSince: written), .changedOnDisk)
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), #"{"version":1,"note":"editor"}"#)
     }
 
     func testLostUpdateIsRefused() throws {

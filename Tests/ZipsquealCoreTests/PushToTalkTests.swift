@@ -78,6 +78,41 @@ final class PushToTalkTests: XCTestCase {
         XCTAssertEqual(p.keyDown(.dictation, now: 5), .start(.dictation))
     }
 
+    func testAbortStopsHoldAndToggleRecordings() {
+        // Review of 7ff8e2c: Settings opened while a hold key is down.
+        for (k, mode) in [(PushToTalk.Key.command, HotkeyMode.hold), (.dictation, .hold),
+                          (.command, .toggle(maxSeconds: 60)), (.dictation, .toggle(maxSeconds: 60))] {
+            var p = PushToTalk(command: k == .command ? mode : .hold, dictation: k == .dictation ? mode : .hold)
+            XCTAssertEqual(p.keyDown(k, now: 0), .start(k))
+            XCTAssertEqual(p.abort(), .discard(k), "\(k) \(mode)")
+            XCTAssertFalse(p.isRecording)
+            XCTAssertFalse(p.wantsEscape)
+            p.keysReregistered() // the hotkeys were unregistered: the release never comes
+            XCTAssertEqual(p.keyUp(k), .none, "a late release after Settings changes nothing")
+            XCTAssertEqual(p.keyDown(k, now: 10), .start(k), "the next recording starts normally")
+        }
+        var idle = PushToTalk()
+        XCTAssertEqual(idle.abort(), .none)
+    }
+
+    func testCapTimerFiresDuringMenuTracking() {
+        // AppKit tracks menus in NSEventTrackingRunLoopMode, which is one of
+        // the common modes. Register it as common here (no AppKit in tests)
+        // and run only that mode: the cap timer must fire, a default-mode
+        // timer must not.
+        let tracking = RunLoop.Mode("NSEventTrackingRunLoopMode")
+        CFRunLoopAddCommonMode(CFRunLoopGetCurrent(), CFRunLoopMode(tracking.rawValue as CFString))
+        var common = 0, plain = 0
+        let t1 = commonModesTimer(interval: 0.02, on: .current) { common += 1 }
+        let t2 = Timer(timeInterval: 0.02, repeats: true) { _ in plain += 1 }
+        RunLoop.current.add(t2, forMode: .default)
+        let end = Date().addingTimeInterval(0.3)
+        while Date() < end { RunLoop.current.run(mode: tracking, before: Date().addingTimeInterval(0.05)) }
+        t1.invalidate(); t2.invalidate()
+        XCTAssertGreaterThan(common, 3)
+        XCTAssertEqual(plain, 0, "precondition: a default-mode timer is paused during tracking")
+    }
+
     func testOtherKeyWhileRecordingIsIgnored() {
         var p = PushToTalk(command: .toggle(maxSeconds: 30))
         _ = p.keyDown(.command, now: 0)

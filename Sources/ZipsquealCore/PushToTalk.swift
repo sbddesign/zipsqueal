@@ -94,6 +94,15 @@ public struct PushToTalk: Equatable, Sendable {
         return .none
     }
 
+    /// Stop whatever is recording, hold or toggle, and keep nothing. Used
+    /// when the keys are about to be unregistered (Settings opening): a
+    /// held key's release would never arrive to stop a hold recording.
+    public mutating func abort() -> Effect {
+        guard let k = recordingKey else { return .none }
+        state = .idle
+        return .discard(k)
+    }
+
     /// The hotkeys were re-registered (config reload, Settings): a release
     /// for a key held across that will never arrive, so forget which keys
     /// are down. Otherwise the next press would look like key repeat.
@@ -105,4 +114,15 @@ public struct PushToTalk: Equatable, Sendable {
     public mutating func failed() {
         state = .idle
     }
+}
+
+/// A repeating timer that also fires while a menu or a drag is being
+/// tracked. `Timer.scheduledTimer` runs only in the default run-loop mode,
+/// so opening the menu bar menu would pause the toggle time cap and the mic
+/// could run past it (review of 7ff8e2c).
+@discardableResult
+public func commonModesTimer(interval: TimeInterval, on runLoop: RunLoop = .main, _ fire: @escaping () -> Void) -> Timer {
+    let t = Timer(timeInterval: interval, repeats: true) { _ in fire() }
+    runLoop.add(t, forMode: .common)
+    return t
 }

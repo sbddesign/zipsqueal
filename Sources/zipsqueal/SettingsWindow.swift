@@ -217,9 +217,11 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             note("\(e)", error: true)
         case let .success(text):
             switch store.save(text, ifUnchangedSince: stampAtLoad) {
-            case .saved:
+            case let .saved(written):
                 note("Saved. The new keys apply when you close this window.", error: false)
-                stampAtLoad = store.currentStamp()
+                // The stamp of the file we wrote, paired with the text we
+                // wrote: if anything edits it after this, the next Save sees it.
+                stampAtLoad = written
                 fileText = text
             case .changedOnDisk:
                 let alert = NSAlert()

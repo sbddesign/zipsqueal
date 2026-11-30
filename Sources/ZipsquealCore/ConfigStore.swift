@@ -109,9 +109,5 @@ public final class ConfigStore {
     /// no file. Settings records it on open for its lost-update check.
     public func currentStamp() -> String { stamp() }
 
-    private func stamp() -> String {
-        var st = stat()
-        guard stat(url.path, &st) == 0 else { return "missing" }
-        return "\(st.st_ino)/\(st.st_size)/\(st.st_mtimespec.tv_sec).\(st.st_mtimespec.tv_nsec)"
-    }
+    private func stamp() -> String { ConfigStore.stamp(of: url.path) }
 }

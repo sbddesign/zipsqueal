@@ -63,7 +63,10 @@ public enum ConfigEditor {
 
 extension ConfigStore {
     public enum SaveResult: Equatable {
-        case saved
+        /// `stamp` identifies the file that was written (taken from the temp
+        /// file before the rename), for the next lost-update check. Re-reading
+        /// the stamp after the rename could pick up an edit made in between.
+        case saved(stamp: String)
         /// The file changed on disk since `stamp` was taken (an agent or an
         /// editor saved it): nothing was written. Reload and ask.
         case changedOnDisk
@@ -90,15 +93,23 @@ extension ConfigStore {
                 try? fm.removeItem(at: tmp)
                 return .changedOnDisk
             }
+            let written = Self.stamp(of: tmp.path)
             guard rename(tmp.path, url.path) == 0 else {
                 let err = String(cString: strerror(errno))
                 try? fm.removeItem(at: tmp)
                 return .failed("rename failed: \(err)")
             }
-            return .saved
+            return .saved(stamp: written)
         } catch {
             try? fm.removeItem(at: tmp)
             return .failed("\(error)")
         }
+    }
+
+    /// Same format as `currentStamp()`, for any path.
+    static func stamp(of path: String) -> String {
+        var st = stat()
+        guard stat(path, &st) == 0 else { return "missing" }
+        return "\(st.st_ino)/\(st.st_size)/\(st.st_mtimespec.tv_sec).\(st.st_mtimespec.tv_nsec)"
     }
 }
