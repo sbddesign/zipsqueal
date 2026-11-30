@@ -70,24 +70,29 @@ extension Actions {
     struct AXFocusEnv: FocusEnvironment {
         let pid: pid_t
         let app: AXElement
+        /// The app draws its pages with WebKit (Safari, WKWebView apps).
+        var webKit = false
 
         func frontPID() -> Int32? { Actions.focusedApp()?.processIdentifier }
         func focusedWindow() -> AXElement? { app.element(kAXFocusedWindowAttribute) }
         func focused() -> FocusRead<AXElement> { app.focusRead() }
         func plan(for e: AXElement) -> (plan: FocusMovePlan, list: AXElement?) {
             let (p, list) = Actions.planFor(e)
+            if p == .tab, webKit, Actions.isOnWebPage(e) { return (.allItemsTab, list) }
             return (p, list)
         }
+        var webTabPlan: FocusMovePlan { .tab(onWebKitPage: webKit) }
         func selection(in list: AXElement) -> AXElement? {
             // Tables and outlines report selected rows; other lists may
             // report selected children.
             list.elements(kAXSelectedRowsAttribute).first ?? list.elements(kAXSelectedChildrenAttribute).first
         }
-        func send(key: UInt16, shift: Bool) {
+        func send(key: UInt16, shift: Bool, option: Bool) {
             var r = ActionRecord(time: Date(), transcript: "", command: "", result: "")
-            Actions.postKeyTo(pid, key, shift: shift, &r)
+            Actions.postKeyTo(pid, key, shift: shift, option: option, &r)
         }
         func settle() { Thread.sleep(forTimeInterval: 0.09) }
+        func isOnWebPage(_ e: AXElement) -> Bool { Actions.isOnWebPage(e) }
     }
 
     static func moveFocus(forward: Bool, count: Int, _ s: AXSnapshot, _ r: inout ActionRecord) {
@@ -99,11 +104,12 @@ extension Actions {
             r.result = "cancelled: front app changed since key press; no keys sent"
             return
         }
-        let env = AXFocusEnv(pid: app.processIdentifier, app: AXElement.app(app.processIdentifier))
+        let env = AXFocusEnv(pid: app.processIdentifier, app: AXElement.app(app.processIdentifier),
+                             webKit: AXFlags.isWebKitFamily(app))
         // The window captured at key press: a switch to another window of
         // the same app during transcription must not receive the keys.
         let out = FocusStepper.run(env, pid: app.processIdentifier, window: s.windowAtPress, forward: forward, count: count)
-        r.method = out.firstPlan.map { "\($0)" }
+        r.method = out.firstPlan.map { "\($0)" + (out.fellBackToTab ? " → \(env.webTabPlan)" : out.triedTab ? " → \(env.webTabPlan) (no move)" : "") }
         r.matched = out.landedOn.map(describe)
         switch (out.firstPlan, out.report.moved) {
         case (.refuseText?, 0):
@@ -113,7 +119,9 @@ extension Actions {
         case (nil, _):
             r.result = "cancelled: \(out.report.stopReason ?? "focus changed"); no keys sent"
         case (let plan?, 0):
-            r.result = "unsupported: \(out.report.summary); \(app.localizedName ?? "the app") ignored \(plan == .tab ? "Tab" : "the arrow keys") here"
+            let tabName = env.webTabPlan == .allItemsTab ? "Option-Tab" : "Tab"
+            let keys = plan == .tab ? "Tab" : plan == .allItemsTab ? "Option-Tab" : out.triedTab ? "the arrow keys and \(tabName)" : "the arrow keys"
+            r.result = "unsupported: \(out.report.summary); \(app.localizedName ?? "the app") ignored \(keys) here"
         default:
             r.result = "ok (\(out.report.summary): now \(out.landedOn.map(describe) ?? "?"))"
         }
@@ -143,6 +151,20 @@ extension Actions {
     }
 
     // MARK: helpers
+
+    /// Whether `e` sits inside a web page: an AXWebArea ancestor at any depth
+    /// (GitHub buttons can be 20+ levels down), stopping at the window.
+    static func isOnWebPage(_ e: AXElement) -> Bool {
+        var cur = e.element(kAXParentAttribute)
+        var depth = 0
+        while let c = cur, depth < 64 {
+            if c.role == "AXWebArea" { return true }
+            if c.role == "AXWindow" || c.role == "AXApplication" { return false }
+            cur = c.element(kAXParentAttribute)
+            depth += 1
+        }
+        return false
+    }
 
     /// Walks up from the focused element and asks `FocusMovePlan` what to do.
     static func planFor(_ focused: AXElement) -> (FocusMovePlan, AXElement?) {

@@ -58,6 +58,17 @@ public func focusLeft<E: Equatable>(_ field: E, _ read: FocusRead<E>) -> Bool? {
     }
 }
 
+/// Roles a person types into: "unfocus" only has work to do when focus is
+/// on one of these. Web inputs and contenteditable are AXTextField /
+/// AXTextArea; AXComboBox is Chromium's URL bar.
+public let unfocusTextRoles: Set<String> = ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"]
+
+/// Whether the focused element at key press is one "unfocus" should leave.
+/// Anything else (a button, the page, a list) is already out of the text.
+public func unfocusNeeded(role: String, subrole: String?) -> Bool {
+    unfocusTextRoles.contains(role) || subrole == "AXSearchField"
+}
+
 /// Before each `unfocus` fallback: is the destination still the one from key
 /// press? The user may have switched apps or windows while transcription
 /// or an earlier fallback ran; a key event must never land elsewhere.

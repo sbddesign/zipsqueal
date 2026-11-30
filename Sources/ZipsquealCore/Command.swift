@@ -105,8 +105,16 @@ public struct CommandGrammar: Sendable {
                 // turns "-2" into "2" and "2.5" into "2 5". Only spaces,
                 // commas or colons may follow the verb: a "-" there is a sign.
                 let rest = Self.dropLeadingWords(v.words.count, from: cleaned, allowedSeparators: " ,:")
-                guard let n = NumberWords.parseSpoken(rest), n > 0 else { return .noMatch(text: cleaned) }
-                return .pick(n)
+                if let n = NumberWords.parseSpoken(rest), n > 0 { return .pick(n) }
+                // "pick Infinite Video" (#29): a label, not a number, works
+                // like "click". Anything number-like that didn't parse
+                // ("pick 0", "pick -2", "pick twenty and thirteen") stays a
+                // no-match rather than pressing a button named "0". Only
+                // the verb "pick": "number of tabs" is not a click.
+                let label = Array(words.dropFirst(v.words.count))
+                guard v.words == ["pick"], let first = label.first,
+                      !Self.looksNumeric(rest, firstWord: first) else { return .noMatch(text: cleaned) }
+                return .click(label: label.joined(separator: " "))
             case .switch:
                 let rest = Array(words.dropFirst(v.words.count))
                 if rest.isEmpty { return .empty }
@@ -135,6 +143,13 @@ public struct CommandGrammar: Sendable {
             }
         }
         return .noMatch(text: cleaned)
+    }
+
+    /// Text after "pick" that was meant as a number: any digit, a leading
+    /// sign, or a first word that is a number word ("twenty and thirteen").
+    static func looksNumeric(_ rest: String, firstWord: String) -> Bool {
+        rest.contains(where: \.isNumber) || rest.hasPrefix("-") || rest.hasPrefix("+")
+            || NumberWords.parseSpoken(firstWord) != nil
     }
 
     /// Most steps one "next N" takes.

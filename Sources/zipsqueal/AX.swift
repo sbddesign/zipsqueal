@@ -97,7 +97,7 @@ struct AXElement: Equatable, @unchecked Sendable {
 
 /// Roles a person edits text in. Web content uses AXTextArea/AXTextField for
 /// inputs and contenteditable; AXComboBox is the URL bar in Chromium.
-let textInputRoles: Set<String> = ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"]
+let textInputRoles: Set<String> = unfocusTextRoles
 
 struct AXNode: @unchecked Sendable {
     let element: AXElement
@@ -221,6 +221,15 @@ enum AXFlags {
         guard let url = app.bundleURL?.appendingPathComponent("Contents/Frameworks"),
               let names = try? FileManager.default.contentsOfDirectory(atPath: url.path) else { return false }
         return names.contains { $0.hasSuffix(" Framework.framework") }
+    }
+
+    /// Apps whose web pages are WebKit: Safari and WKWebView apps (Buzz is
+    /// Tauri). Not Chromium/Electron, and not Firefox (its engine is
+    /// Contents/MacOS/XUL). Only consulted when focus is in an AXWebArea,
+    /// so native apps that also qualify never use it.
+    static func isWebKitFamily(_ app: NSRunningApplication) -> Bool {
+        guard !isChromiumFamily(app), let url = app.bundleURL else { return false }
+        return !FileManager.default.fileExists(atPath: url.appendingPathComponent("Contents/MacOS/XUL").path)
     }
 }
 

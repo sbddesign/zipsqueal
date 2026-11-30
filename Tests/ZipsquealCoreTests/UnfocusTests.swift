@@ -35,4 +35,15 @@ final class UnfocusTests: XCTestCase {
         XCTAssertEqual(unfocusPrecheck(pid: 10, livePID: 10, window: nil as String?, liveWindow: "W",
                                        field: "F", liveFocused: .element("F")), .proceed)
     }
+
+    func testAlreadyUnfocusedNeedsNothing() {
+        // #29: the owner's second "unfocus" in Hermes started on the page.
+        XCTAssertFalse(unfocusNeeded(role: "AXWebArea", subrole: nil))
+        XCTAssertFalse(unfocusNeeded(role: "AXButton", subrole: nil))
+        XCTAssertFalse(unfocusNeeded(role: "AXWindow", subrole: nil))
+        XCTAssertTrue(unfocusNeeded(role: "AXTextArea", subrole: nil))
+        XCTAssertTrue(unfocusNeeded(role: "AXTextField", subrole: nil))
+        XCTAssertTrue(unfocusNeeded(role: "AXComboBox", subrole: nil))
+        XCTAssertTrue(unfocusNeeded(role: "AXTextField", subrole: "AXSearchField"))
+    }
 }

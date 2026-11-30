@@ -15,6 +15,13 @@ usage:
                    [--poll-ms 250] [--poll-timeout-ms 3000]
       Markdown dump of each test app's front-window AX tree, before and after
       the Chromium/Electron accessibility flag.
+  zipsqueal focusprobe --app <name|bundle-id> [--label <text>] [--run "select x; next; previous"]
+      For the focused element (and the first element whose label contains
+      <text>), print its ancestors and what "next" / "previous" would send
+      there. Read-only without --run. With --run it brings the app to the
+      front, runs each ;-separated command as if spoken (same code as the
+      menu app, keys included), prints each result, then gives the front
+      back to the app that had it.
   zipsqueal transcribe <audio-file> [--no-prompt]
       Transcribe a file with the local model and time it (no mic, no AX).
   zipsqueal parse <text>
@@ -67,6 +74,14 @@ case "axdump":
     if let n = takeValue("--poll-timeout-ms") { o.poll.timeoutMs = max(0, Int(n) ?? o.poll.timeoutMs) }
     guard args.isEmpty else { fail("unknown arguments: \(args)\n\n\(usage)") }
     exit(AXDump.run(o))
+
+case "focusprobe":
+    args.removeFirst()
+    guard let appName = takeValue("--app") else { fail(usage) }
+    let label = takeValue("--label")
+    let script = takeValue("--run")
+    guard args.isEmpty else { fail("unknown arguments: \(args)\n\n\(usage)") }
+    exit(FocusProbe.run(app: appName, label: label, script: script))
 
 case "transcribe":
     args.removeFirst()

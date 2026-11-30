@@ -94,6 +94,12 @@ final class FocusMovePlanTests: XCTestCase {
     }
 
     func testKeys() {
+        XCTAssertEqual(FocusMovePlan.allItemsTab.keys?.forward, 48)
+        XCTAssertTrue(FocusMovePlan.allItemsTab.option)
+        XCTAssertFalse(FocusMovePlan.tab.option)
+        XCTAssertFalse(FocusMovePlan.vertical.option)
+        XCTAssertEqual(FocusMovePlan.tab(onWebKitPage: true), .allItemsTab)
+        XCTAssertEqual(FocusMovePlan.tab(onWebKitPage: false), .tab)
         XCTAssertEqual(FocusMovePlan.tab.keys?.forward, 48)
         XCTAssertEqual(FocusMovePlan.tab.keys?.backwardShift, true)
         XCTAssertEqual(FocusMovePlan.vertical.keys?.backward, 126)
@@ -118,6 +124,10 @@ final class FakeFocusApp: FocusEnvironment {
     var lists: [String: String] = [:]          // element -> its list (or itself)
     var onKey: [() -> Void] = []
     var sent: [(UInt16, Bool)] = []
+    var options: [Bool] = []
+    var web = false
+    var webKit = false
+    var webTabPlan: FocusMovePlan { webKit ? .allItemsTab : .tab }
 
     func frontPID() -> Int32? { pid }
     func focusedWindow() -> String? { window }
@@ -127,14 +137,17 @@ final class FakeFocusApp: FocusEnvironment {
         let list = lists[e]
         let ancestors = list.map { [FocusMovePlan.Node(role: roles[$0] ?? "AXList")] } ?? []
         let self_ = list == e ? [] : ancestors
-        return (FocusMovePlan.plan(focused: .init(role: role), ancestors: self_, horizontalLayout: false), list)
+        let p = FocusMovePlan.plan(focused: .init(role: role), ancestors: self_, horizontalLayout: false)
+        return (p == .tab && web ? webTabPlan : p, list)
     }
     func selection(in list: String) -> String? { selected[list] }
-    func send(key: UInt16, shift: Bool) {
+    func send(key: UInt16, shift: Bool, option: Bool) {
         sent.append((key, shift))
+        options.append(option)
         if !onKey.isEmpty { onKey.removeFirst()() }
     }
     func settle() {}
+    func isOnWebPage(_ e: String) -> Bool { web }
 }
 
 final class FocusStepperTests: XCTestCase {
@@ -236,6 +249,146 @@ final class FocusStepperTests: XCTestCase {
         _ = FocusStepper.run(app, pid: 10, window: "W", forward: false, count: 1)
         XCTAssertEqual(app.sent.first?.0, 48)
         XCTAssertEqual(app.sent.first?.1, true)
+    }
+
+    // #29: GitHub's Pin button sits in something AX calls a horizontal list,
+    // the page ignores the arrows. 7 "didn't move" in a row in the owner's log.
+    func testWebArrowsThatMoveNothingFallBackToTab() {
+        let app = FakeFocusApp()
+        app.web = true
+        app.focus = .element("pin")
+        app.lists = ["pin": "toolbar"]
+        app.roles = ["toolbar": "AXList"]
+        app.onKey = [{ /* Down: ignored */ }, { app.focus = .element("watch") }]
+        let out = FocusStepper.run(app, pid: 10, window: "W", forward: true, count: 1)
+        XCTAssertEqual(app.sent.map(\.0), [125, 48], "arrow, then Tab in the same step")
+        XCTAssertEqual(out.report.moved, 1)
+        XCTAssertNil(out.report.stopReason)
+        XCTAssertEqual(out.landedOn, "watch")
+        XCTAssertTrue(out.fellBackToTab)
+        XCTAssertEqual(out.firstPlan, .vertical, "the log still shows what was tried first")
+    }
+
+    func testWebFallbackPreviousSendsShiftTab() {
+        let app = FakeFocusApp()
+        app.web = true
+        app.focus = .element("pin")
+        app.lists = ["pin": "toolbar"]
+        app.onKey = [{}, { app.focus = .element("star") }]
+        _ = FocusStepper.run(app, pid: 10, window: "W", forward: false, count: 1)
+        XCTAssertEqual(app.sent.map(\.0), [126, 48])
+        XCTAssertEqual(app.sent.map(\.1), [false, true])
+    }
+
+    func testAfterAFallbackTheRunKeepsUsingTab() {
+        // "next 3" from the Pin button: only the first step tries the arrows.
+        let app = FakeFocusApp()
+        app.web = true
+        app.focus = .element("a")
+        app.lists = ["a": "L", "b": "L", "c": "L", "d": "L"]
+        app.onKey = [{}, { app.focus = .element("b") }, { app.focus = .element("c") }, { app.focus = .element("d") }]
+        let out = FocusStepper.run(app, pid: 10, window: "W", forward: true, count: 3)
+        XCTAssertEqual(app.sent.map(\.0), [125, 48, 48, 48])
+        XCTAssertEqual(out.report.moved, 3)
+        XCTAssertEqual(out.landedOn, "d")
+    }
+
+    func testWebArrowsThatWorkDontTab() {
+        // An ARIA menu the page does drive with the arrows (the Watch menu).
+        let app = FakeFocusApp()
+        app.web = true
+        app.focus = .element("item1")
+        app.lists = ["item1": "menu", "item2": "menu"]
+        app.roles = ["menu": "AXMenu"]
+        app.onKey = [{ app.focus = .element("item2") }, { XCTFail("Tab sent after the arrow worked") }]
+        let out = FocusStepper.run(app, pid: 10, window: "W", forward: true, count: 1)
+        XCTAssertEqual(app.sent.map(\.0), [125])
+        XCTAssertFalse(out.fellBackToTab)
+        XCTAssertFalse(out.triedTab)
+    }
+
+    func testNativeListsNeverFallBack() {
+        // Outside a web page the arrows are the app's own behaviour: a Tab
+        // would leave the list, so a stuck arrow just stops.
+        let app = FakeFocusApp()
+        app.focus = .element("row")
+        app.lists = ["row": "table"]
+        app.roles = ["table": "AXTable"]
+        let out = FocusStepper.run(app, pid: 10, window: "W", forward: true, count: 1)
+        XCTAssertEqual(app.sent.map(\.0), [125])
+        XCTAssertEqual(out.report.stopReason, "focus didn't move")
+        XCTAssertFalse(out.triedTab)
+    }
+
+    func testWebFallbackThatAlsoFailsStops() {
+        let app = FakeFocusApp()
+        app.web = true
+        app.focus = .element("pin")
+        app.lists = ["pin": "toolbar"]
+        let out = FocusStepper.run(app, pid: 10, window: "W", forward: true, count: 3)
+        XCTAssertEqual(app.sent.map(\.0), [125, 48])
+        XCTAssertEqual(out.report.summary, "moved 0 of 3 (focus didn't move)")
+        XCTAssertTrue(out.triedTab)
+        XCTAssertFalse(out.fellBackToTab)
+    }
+
+    func testWebFallbackIsNotSentToAnotherWindow() {
+        // The arrow opened a window: no Tab follows it.
+        let app = FakeFocusApp()
+        app.web = true
+        app.focus = .element("pin")
+        app.lists = ["pin": "toolbar"]
+        app.onKey = [{ app.window = "popup" }, { XCTFail("Tab sent to another window") }]
+        let out = FocusStepper.run(app, pid: 10, window: "W", forward: true, count: 1)
+        XCTAssertEqual(out.report.stopReason, "another window is in front")
+        XCTAssertFalse(out.triedTab)
+    }
+
+    func testWebTabPlanIsUnchanged() {
+        // Already Tab (a link in a page): no second key on "didn't move".
+        let app = FakeFocusApp()
+        app.web = true
+        let out = FocusStepper.run(app, pid: 10, window: "W", forward: true, count: 1)
+        XCTAssertEqual(app.sent.map(\.0), [48])
+        XCTAssertFalse(out.triedTab)
+    }
+
+    // #29: Buzz is a WKWebView. With Full Keyboard Access off (the macOS
+    // default) WebKit's Tab skips buttons and links, so "select <channel>",
+    // "next" never reached the next sidebar item. Option-Tab visits them.
+    func testWebKitPagesUseOptionTab() {
+        let app = FakeFocusApp()
+        app.web = true
+        app.webKit = true
+        app.focus = .element("channel1")
+        app.onKey = [{ app.focus = .element("channel2") }, { app.focus = .element("channel1") }]
+        let next = FocusStepper.run(app, pid: 10, window: "W", forward: true, count: 1)
+        XCTAssertEqual(next.firstPlan, .allItemsTab)
+        _ = FocusStepper.run(app, pid: 10, window: "W", forward: false, count: 1)
+        XCTAssertEqual(app.sent.map(\.0), [48, 48])
+        XCTAssertEqual(app.options, [true, true], "Option held both ways")
+        XCTAssertEqual(app.sent.map(\.1), [false, true], "previous adds Shift")
+    }
+
+    func testWebKitArrowFallbackUsesOptionTab() {
+        let app = FakeFocusApp()
+        app.web = true
+        app.webKit = true
+        app.focus = .element("pin")
+        app.lists = ["pin": "toolbar"]
+        app.onKey = [{}, { app.focus = .element("watch") }]
+        let out = FocusStepper.run(app, pid: 10, window: "W", forward: true, count: 1)
+        XCTAssertEqual(app.sent.map(\.0), [125, 48])
+        XCTAssertEqual(app.options, [false, true])
+        XCTAssertTrue(out.fellBackToTab)
+    }
+
+    func testChromiumPagesUsePlainTab() {
+        let app = FakeFocusApp()
+        app.web = true
+        app.onKey = [{ app.focus = .element("button2") }]
+        _ = FocusStepper.run(app, pid: 10, window: "W", forward: true, count: 1)
+        XCTAssertEqual(app.options, [false])
     }
 
     func testStartsInATextAreaRefusesWithoutSendingAnything() {

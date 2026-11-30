@@ -100,8 +100,20 @@ enum Actions {
     /// The log's `method` lists every attempt, so per-app results can be
     /// read straight from a live run.
     static func unfocus(_ s: AXSnapshot, _ r: inout ActionRecord) {
-        guard let app = s.app, let field = s.focused else {
-            r.result = "no-match: nothing focused at key press"
+        guard let app = s.app else {
+            r.result = "no-match: no front app at key press"
+            return
+        }
+        // Nothing to leave (#29: a second "unfocus" in Hermes found focus on
+        // the page, where the first had put it, and reported "unsupported").
+        guard let field = s.focused else {
+            r.result = "ok (already unfocused: nothing has focus)"
+            return
+        }
+        guard unfocusNeeded(role: field.role, subrole: field.subrole) else {
+            r.matched = "\(field.role) \(field.label ?? "")"
+            r.method = "none needed"
+            r.result = "ok (already unfocused: focus is on \(describe(field)), not a text field)"
             return
         }
         let pid = app.processIdentifier
@@ -189,8 +201,11 @@ enum Actions {
     /// Posts a key press. With `toPID` it goes to that process only
     /// (CGEvent.postToPid), so a focus change in between can't redirect it.
     /// A single key press (optionally with Shift) to one process.
-    static func postKeyTo(_ pid: pid_t, _ code: UInt16, shift: Bool, _ r: inout ActionRecord) {
-        postKey(CGKeyCode(code), flags: shift ? .maskShift : [], toPID: pid, &r)
+    static func postKeyTo(_ pid: pid_t, _ code: UInt16, shift: Bool, option: Bool = false, _ r: inout ActionRecord) {
+        var flags: CGEventFlags = []
+        if shift { flags.insert(.maskShift) }
+        if option { flags.insert(.maskAlternate) }
+        postKey(CGKeyCode(code), flags: flags, toPID: pid, &r)
     }
 
     private static func postKey(_ code: CGKeyCode, flags: CGEventFlags = [], toPID: pid_t? = nil, _ r: inout ActionRecord) {

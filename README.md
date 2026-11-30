@@ -21,12 +21,12 @@ Commands (Option+Space):
 | `click <label>` (or `press`) | presses the best-matching button, link, tab or menu item in the front window |
 | `next field` / `previous field` | moves focus to the next / previous text input |
 | `escape` (or `cancel`) | sends the Esc key to the front app |
-| `unfocus` (or `defocus`) | takes focus out of the current text field. It tries, in order, clearing the field's focus, focusing the window, focusing the page (web and Electron apps), and Shift-Tab (web fields only), and checks after each one. The log's `method` shows what worked in each app. If nothing does, it says `unsupported`. You never need it just to switch apps: say the app name |
+| `unfocus` (or `defocus`) | takes focus out of the current text field. It tries, in order, clearing the field's focus, focusing the window, focusing the page (web and Electron apps), and Shift-Tab (web fields only), and checks after each one. The log's `method` shows what worked in each app. If nothing does, it says `unsupported`. If focus is already off text (a button, the page), it does nothing and says `already unfocused`. You never need it just to switch apps: say the app name |
 | `select <label>` | puts focus on that element (and selects it in lists and tables) without pressing it |
-| `next` / `previous` (or `tab` / `shift tab`), optionally with a count: `next 3` | moves focus like the keyboard would: the arrow keys inside lists, menus and tab bars, Tab / Shift-Tab elsewhere. It stops early if focus stops moving or you switch apps, and says "moved 2 of 3". In multi-line text and terminals it refuses (Tab would type a tab): say `unfocus` or `next field` first |
+| `next` / `previous` (or `tab` / `shift tab`), optionally with a count: `next 3` | moves focus like the keyboard would: the arrow keys inside lists, menus and tab bars, Tab / Shift-Tab elsewhere. On a web page, if the arrows move nothing (pages often label a toolbar as a list), the same step uses Tab instead, and so does the rest of that run. On WebKit pages (Safari, and apps like Buzz) it's Option-Tab, because there plain Tab skips buttons and links unless Full Keyboard Access is on. It stops early if focus stops moving or you switch apps, and says "moved 2 of 3". In multi-line text and terminals it refuses (Tab would type a tab): say `unfocus` or `next field` first |
 | `activate` (or `press that`) | presses whatever has focus. `select …` then `activate` is a two-step `click` |
 | `show numbers` (or `numbers`) | draws a numbered badge on every button, link and text field in the front window |
-| `pick <N>` ("pick 12", "pick twelve") | presses that numbered element, or focuses it if it's a text field, then hides the numbers |
+| `pick <N>` ("pick 12", "pick twelve") | presses that numbered element, or focuses it if it's a text field, then hides the numbers. `pick <label>` with no number in it ("pick Infinite Video") is the same as `click <label>` |
 | `show history` (or `history`) | opens **History…**: your recent transcripts, newest first, each with Copy, plus Copy all and Clear. Also in the menu |
 | `copy last` (or `copy that`) | puts your most recent transcript on the clipboard, e.g. dictation that missed its text box |
 | `about zipsqueal` | opens About Zipsqueal (version, licence). So does opening the app again while it runs, if the menu bar icon is hidden |
@@ -91,6 +91,8 @@ build/Zipsqueal.app/Contents/MacOS/zipsqueal --hotkey cmd+shift+f5 --dictation-h
 Z=build/Zipsqueal.app/Contents/MacOS/zipsqueal
 $Z axdump                 # Markdown dump of each test app's AX tree, before/after the Electron flag
 $Z axdump --app Signal    # one app, by name or bundle ID
+$Z focusprobe --app Buzz --label general   # why next/previous does what it does there; read-only
+$Z focusprobe --app Buzz --run "select general; next; previous"  # runs them for real (brings Buzz forward)
 $Z transcribe clip.wav    # transcribe a file and time it (no mic, no AX)
 $Z parse "click send"     # how a transcript parses (with your config)
 $Z config check           # validate the config file

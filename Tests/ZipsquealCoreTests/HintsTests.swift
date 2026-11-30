@@ -72,9 +72,20 @@ final class HintParseTests: XCTestCase {
     }
 
     func testPickWithoutAUsableNumberDoesNothing() {
-        XCTAssertEqual(CommandParser.parse("pick send"), .noMatch(text: "pick send"))
         XCTAssertEqual(CommandParser.parse("pick 0"), .noMatch(text: "pick 0"))
         XCTAssertEqual(CommandParser.parse("pick"), .noMatch(text: "pick"))
+        XCTAssertEqual(CommandParser.parse("pick 1000"), .noMatch(text: "pick 1000"))
+        XCTAssertEqual(CommandParser.parse("pick +3"), .noMatch(text: "pick +3"))
+        XCTAssertEqual(CommandParser.parse("pick issue 29"), .noMatch(text: "pick issue 29"), "digits mean a number, never a label")
+    }
+
+    func testPickWithALabelClicks() {
+        // #29: the owner said "pick Infinite Video." for a sidebar channel.
+        XCTAssertEqual(CommandParser.parse("pick Infinite Video."), .click(label: "infinite video"))
+        XCTAssertEqual(CommandParser.parse("pick send"), .click(label: "send"))
+        XCTAssertEqual(CommandParser.parse("Pick Wi-Fi"), .click(label: "wi fi"))
+        // The other pick verb, "number", stays numbers-only.
+        XCTAssertEqual(CommandParser.parse("number of tabs"), .noMatch(text: "number of tabs"))
     }
 }
 
