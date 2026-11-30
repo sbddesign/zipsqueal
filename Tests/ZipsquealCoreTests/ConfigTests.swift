@@ -30,6 +30,27 @@ final class ConfigLoadTests: XCTestCase {
         XCTAssertEqual(CommandGrammar(config: u).parse("Unfocused."), .noMatch(text: "Unfocused."))
     }
 
+    func testNewDefaultVariantsYieldToExistingBindings() {
+        // Review of 88399bc: a 0.1.0 file with the shipped unfocus list and a
+        // user macro on "unfocused" must keep loading, and keep its macro.
+        let text = #"{"version":1,"phrases":{"unfocus":["unfocus","defocus","blur"]},"commands":[{"say":["unfocused"],"keys":"cmd+t"}]}"#
+        let c = ok(text)
+        let g = CommandGrammar(config: c)
+        XCTAssertEqual(g.parse("Unfocused."), .macro(0))
+        XCTAssertEqual(g.parse("defocused"), .unfocus, "an unclaimed new variant still works")
+        XCTAssertEqual(g.parse("unfocus"), .unfocus)
+        // Same without a phrases section at all.
+        let d = ok(#"{"version":1,"commands":[{"say":["escaped"],"keys":"cmd+e"}]}"#)
+        XCTAssertEqual(CommandGrammar(config: d).parse("Escaped."), .macro(0))
+        XCTAssertEqual(CommandGrammar(config: d).parse("escape"), .escape)
+        // A user verb that a new default phrase would shadow keeps working.
+        let v = ok(#"{"version":1,"verbs":{"switch":["switch to","go to","open","focus","on"]}}"#)
+        XCTAssertEqual(CommandGrammar(config: v).parse("on Signal", appNames: ["Signal"]), .switchTo(app: "signal"))
+        XCTAssertEqual(CommandGrammar(config: v).parse("on focus"), .switchTo(app: "focus"), "\"on focus\" yields to the user's verb")
+        // But a phrase list the user set themselves still collides loudly.
+        XCTAssertEqual(issues(#"{"version":1,"phrases":{"unfocus":["unfocused"]},"commands":[{"say":["unfocused"],"keys":"cmd+t"}]}"#).count, 1)
+    }
+
     func testDefaultFileLeavesVerbsAndPhrasesOut() throws {
         let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(ConfigLoader.defaultFileText().utf8)) as? [String: Any])
         XCTAssertNil(obj["verbs"])

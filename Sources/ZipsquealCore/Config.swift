@@ -204,6 +204,8 @@ private struct Validator {
     /// Verb lists the file sets (the rest are built-in defaults). Only verbs
     /// the user added are checked for phrase clashes.
     var userVerbs: Set<Config.Verb> = []
+    /// Phrase lists the file sets (not counting unchanged shipped defaults).
+    var userPhrases: Set<Config.Phrase> = []
 
     mutating func issue(_ path: String, _ message: String) {
         issues.append(ConfigIssue(path: path, message: message, position: loc.position(of: path)))
@@ -287,6 +289,7 @@ private struct Validator {
                         // tracking the current default (#21).
                         if Config.shippedDefaultPhrases[ph]?.contains(list) == true { continue }
                         c.phrases[ph] = list
+                        userPhrases.insert(ph)
                     }
                 }
             } else { issue("phrases", "must be an object") }
@@ -335,6 +338,7 @@ private struct Validator {
             } else { issue("vocabulary", "must be a list of words") }
         }
 
+        yieldDefaultPhrases(&c)
         checkCollisions(c)
         return c
     }
@@ -410,6 +414,30 @@ private struct Validator {
 
     /// A spoken phrase must mean one thing, and a verb must not swallow a
     /// fixed phrase or macro (e.g. a verb "show" would eat "show numbers").
+    /// Built-in phrase lists grow between releases (#21 added "unfocused").
+    /// A *newly added* built-in entry must never break a file that worked
+    /// before, so in lists the file didn't set, drop new entries the user's
+    /// own bindings already claim: a macro's phrase, a phrase list they set,
+    /// or a phrase starting with a verb they added. Entries that were already
+    /// built in keep the usual collision checks (a verb "show" is still
+    /// rejected for swallowing "show numbers").
+    mutating func yieldDefaultPhrases(_ c: inout Config) {
+        var claimed = Set<[String]>()
+        for m in c.commands { claimed.formUnion(m.say) }
+        for ph in userPhrases { claimed.formUnion(c.phrases[ph] ?? []) }
+        let addedVerbs = Config.Verb.allCases.filter(userVerbs.contains).flatMap { v in
+            (c.verbs[v] ?? []).filter { Config.defaults.verbs[v]?.contains($0) != true }
+        }
+        for ph in Config.Phrase.allCases where !userPhrases.contains(ph) {
+            // Phrases with no older list recorded haven't changed since 0.1.0.
+            let older = Set((Config.shippedDefaultPhrases[ph] ?? [Config.defaults.phrases[ph] ?? []]).flatMap { $0 })
+            c.phrases[ph] = (c.phrases[ph] ?? []).filter { words in
+                older.contains(words)
+                    || (!claimed.contains(words) && !addedVerbs.contains { words.count > $0.count && words.starts(with: $0) })
+            }
+        }
+    }
+
     mutating func checkCollisions(_ c: Config) {
         var owner: [[String]: String] = [:]
         func claim(_ words: [String], _ who: String, _ path: String) {
