@@ -100,7 +100,9 @@ extension Actions {
             return
         }
         let env = AXFocusEnv(pid: app.processIdentifier, app: AXElement.app(app.processIdentifier))
-        let out = FocusStepper.run(env, pid: app.processIdentifier, forward: forward, count: count)
+        // The window captured at key press: a switch to another window of
+        // the same app during transcription must not receive the keys.
+        let out = FocusStepper.run(env, pid: app.processIdentifier, window: s.window, forward: forward, count: count)
         r.method = out.firstPlan.map { "\($0)" }
         r.matched = out.landedOn.map(describe)
         switch (out.firstPlan, out.report.moved) {

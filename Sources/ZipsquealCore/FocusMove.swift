@@ -129,9 +129,15 @@ public enum FocusStepper {
         public var firstPlan: FocusMovePlan?
     }
 
-    public static func run<Env: FocusEnvironment>(_ env: Env, pid: Int32, forward: Bool, count: Int) -> Outcome<Env.E> {
+    /// `window` is the focused window captured at key press, not now: the
+    /// user may have switched windows while speech was transcribed. Nil
+    /// (unknown at press) sends nothing, since nothing can be verified.
+    public static func run<Env: FocusEnvironment>(_ env: Env, pid: Int32, window pressWindow: Env.E?, forward: Bool, count: Int) -> Outcome<Env.E> {
         var out = Outcome<Env.E>(report: FocusMoveReport(requested: count, moved: 0), landedOn: nil, firstPlan: nil)
-        let window = env.focusedWindow()
+        guard let window = pressWindow else {
+            out.report.stopReason = "the window at key press is unknown"
+            return out
+        }
         guard case let .element(start) = env.focused() else {
             out.report.stopReason = "nothing has focus"
             return out
@@ -140,7 +146,7 @@ public enum FocusStepper {
         out.landedOn = start
         for _ in 0..<count {
             guard env.frontPID() == pid else { out.report.stopReason = "another app is in front"; break }
-            guard env.focusedWindow() == window else { out.report.stopReason = "another window is in front"; break }
+            guard let w = env.focusedWindow(), w == window else { out.report.stopReason = "another window is in front"; break }
             guard env.focused() == .element(current) else { out.report.stopReason = "focus changed elsewhere"; break }
 
             let (plan, list) = env.plan(for: current)
@@ -154,7 +160,7 @@ public enum FocusStepper {
             // The key may have switched app or window (a Tab out of a
             // sheet, a list item that opens a window): don't credit that.
             guard env.frontPID() == pid else { out.report.stopReason = "another app is in front"; break }
-            guard env.focusedWindow() == window else { out.report.stopReason = "another window is in front"; break }
+            guard let w = env.focusedWindow(), w == window else { out.report.stopReason = "another window is in front"; break }
 
             switch env.focused() {
             case let .element(e) where e != current:

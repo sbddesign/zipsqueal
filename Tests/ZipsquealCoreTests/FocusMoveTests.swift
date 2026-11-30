@@ -138,12 +138,34 @@ final class FakeFocusApp: FocusEnvironment {
 }
 
 final class FocusStepperTests: XCTestCase {
+    func testWindowSwitchedDuringTranscriptionSendsNothing() {
+        // Review of 6b02c68: key press in window A, the user is in B of the
+        // same app by the time "next 3" runs.
+        let app = FakeFocusApp()
+        app.window = "B"
+        app.onKey = [{ XCTFail("a key was sent to window B") }]
+        let out = FocusStepper.run(app, pid: 10, window: "A", forward: true, count: 3)
+        XCTAssertTrue(app.sent.isEmpty)
+        XCTAssertEqual(out.report.stopReason, "another window is in front")
+    }
+
+    func testUnknownWindowSendsNothing() {
+        let app = FakeFocusApp()
+        app.window = nil // unreadable now…
+        XCTAssertTrue(FocusStepper.run(app, pid: 10, window: "W", forward: true, count: 1).report.stopReason == "another window is in front")
+        XCTAssertTrue(app.sent.isEmpty)
+        // …or unknown at key press: both nil must not count as "same window".
+        let out = FocusStepper.run(app, pid: 10, window: nil, forward: true, count: 1)
+        XCTAssertTrue(app.sent.isEmpty)
+        XCTAssertEqual(out.report.stopReason, "the window at key press is unknown")
+    }
+
     func testTabIntoATextAreaStopsBeforeTypingIntoIt() {
         // Review of a0bc3c7: button -> text area on step 1; step 2 must not send Tab.
         let app = FakeFocusApp()
         app.roles = ["textarea": "AXTextArea"]
         app.onKey = [{ app.focus = .element("textarea") }, { XCTFail("a second Tab was sent into the text area") }]
-        let out = FocusStepper.run(app, pid: 10, forward: true, count: 3)
+        let out = FocusStepper.run(app, pid: 10, window: "W", forward: true, count: 3)
         XCTAssertEqual(app.sent.count, 1)
         XCTAssertEqual(out.report.moved, 1)
         XCTAssertEqual(out.report.stopReason, "focus is in a text area")
@@ -153,7 +175,7 @@ final class FocusStepperTests: XCTestCase {
     func testWindowChangeOnTheFinalStepIsNotCredited() {
         let app = FakeFocusApp()
         app.onKey = [{ app.focus = .element("button2") }, { app.focus = .element("other"); app.window = "W2" }]
-        let out = FocusStepper.run(app, pid: 10, forward: true, count: 2)
+        let out = FocusStepper.run(app, pid: 10, window: "W", forward: true, count: 2)
         XCTAssertEqual(out.report.moved, 1, "the step that changed windows doesn't count")
         XCTAssertEqual(out.report.stopReason, "another window is in front")
         XCTAssertEqual(out.landedOn, "button2")
@@ -162,7 +184,7 @@ final class FocusStepperTests: XCTestCase {
     func testAppChangeAfterAKeyIsNotCredited() {
         let app = FakeFocusApp()
         app.onKey = [{ app.pid = 11; app.focus = .element("elsewhere") }]
-        let out = FocusStepper.run(app, pid: 10, forward: true, count: 1)
+        let out = FocusStepper.run(app, pid: 10, window: "W", forward: true, count: 1)
         XCTAssertEqual(out.report.moved, 0)
         XCTAssertEqual(out.report.stopReason, "another app is in front")
     }
@@ -175,7 +197,7 @@ final class FocusStepperTests: XCTestCase {
         app.lists = ["table": "table"]
         app.selected = ["table": "row1"]
         app.onKey = [{ app.selected["table"] = "row2" }, { app.selected["table"] = "row3" }]
-        let out = FocusStepper.run(app, pid: 10, forward: true, count: 2)
+        let out = FocusStepper.run(app, pid: 10, window: "W", forward: true, count: 2)
         XCTAssertEqual(out.report.moved, 2)
         XCTAssertNil(out.report.stopReason)
         XCTAssertEqual(out.landedOn, "row3")
@@ -185,7 +207,7 @@ final class FocusStepperTests: XCTestCase {
 
     func testNothingMovesStopsEarly() {
         let app = FakeFocusApp()
-        let out = FocusStepper.run(app, pid: 10, forward: true, count: 5)
+        let out = FocusStepper.run(app, pid: 10, window: "W", forward: true, count: 5)
         XCTAssertEqual(out.report.summary, "moved 0 of 5 (focus didn't move)")
         XCTAssertEqual(app.sent.count, 1)
     }
@@ -193,7 +215,7 @@ final class FocusStepperTests: XCTestCase {
     func testPreviousSendsShiftTab() {
         let app = FakeFocusApp()
         app.onKey = [{ app.focus = .element("button0") }]
-        _ = FocusStepper.run(app, pid: 10, forward: false, count: 1)
+        _ = FocusStepper.run(app, pid: 10, window: "W", forward: false, count: 1)
         XCTAssertEqual(app.sent.first?.0, 48)
         XCTAssertEqual(app.sent.first?.1, true)
     }
@@ -202,7 +224,7 @@ final class FocusStepperTests: XCTestCase {
         let app = FakeFocusApp()
         app.focus = .element("terminal")
         app.roles = ["terminal": "AXTextArea"]
-        let out = FocusStepper.run(app, pid: 10, forward: true, count: 1)
+        let out = FocusStepper.run(app, pid: 10, window: "W", forward: true, count: 1)
         XCTAssertTrue(app.sent.isEmpty)
         XCTAssertEqual(out.firstPlan, .refuseText)
     }
