@@ -115,6 +115,7 @@ extension Command {
         case .hideNumbers: "hide-numbers"
         case .about: "about"
         case .showHistory: "show-history"
+        case .showSettings: "show-settings"
         case .copyLast: "copy-last"
         case .pick: "pick"
         case .macro: "macro"
@@ -133,7 +134,7 @@ extension Command {
         case let .select(s): s
         case let .moveFocus(f, n): "\(f ? "next" : "previous") \(n)"
         case .activate: nil
-        case .nextField, .previousField, .escape, .unfocus, .showNumbers, .hideNumbers, .about, .showHistory, .copyLast, .empty: nil
+        case .nextField, .previousField, .escape, .unfocus, .showNumbers, .hideNumbers, .about, .showHistory, .showSettings, .copyLast, .empty: nil
         }
     }
 }

@@ -30,7 +30,7 @@ public struct HistoryEntry: Codable, Equatable, Sendable {
     public static func from(_ r: ActionRecord, mode: String) -> HistoryEntry? {
         let text = r.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !r.result.hasPrefix("skipped"), r.command != "empty",
-              r.command != "show-history", r.command != "copy-last" else { return nil }
+              r.command != "show-history", r.command != "show-settings", r.command != "copy-last" else { return nil }
         return HistoryEntry(time: r.time, text: text, mode: mode,
                             state: Readout.state(for: r.result).rawValue, app: r.frontApp)
     }

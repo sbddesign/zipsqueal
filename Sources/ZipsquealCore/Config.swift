@@ -36,7 +36,7 @@ public struct Config: Sendable {
     }
 
     public enum Phrase: String, CaseIterable, Sendable {
-        case nextField, previousField, escape, unfocus, showNumbers, hideNumbers, about, showHistory, copyLast
+        case nextField, previousField, escape, unfocus, showNumbers, hideNumbers, about, showHistory, copyLast, showSettings
         /// Move focus like Tab / Shift-Tab or the arrow keys (#26).
         case nextItem, previousItem
         /// AXPress the focused element (#26).
@@ -53,6 +53,7 @@ public struct Config: Sendable {
             case .about: .about
             case .showHistory: .showHistory
             case .copyLast: .copyLast
+            case .showSettings: .showSettings
             case .nextItem: .moveFocus(forward: true, count: 1)
             case .previousItem: .moveFocus(forward: false, count: 1)
             case .activate: .activate
@@ -153,6 +154,12 @@ public struct Config: Sendable {
             // must keep reaching an app aliased "history".
             .showHistory: [["show", "history"], ["history"]],
             .copyLast: [["copy", "last"], ["copy", "that"], ["copy", "the", "last", "one"]],
+            // Zipsqueal's own Settings window. Bare "settings" stays a
+            // switch-to (System Settings); the name is required. Whisper's
+            // spellings of the name are listed like `about`'s.
+            .showSettings: [["zipsqueal", "settings"], ["zip", "squeal", "settings"], ["zipsquil", "settings"],
+                            ["open", "zipsqueal", "settings"], ["open", "zip", "squeal", "settings"],
+                            ["open", "zipsquil", "settings"], ["show", "zipsqueal", "settings"]],
             .nextItem: [["next"], ["next", "item"], ["tab"]],
             .previousItem: [["previous"], ["previous", "item"], ["shift", "tab"]],
             .activate: [["activate"], ["press", "that"], ["press", "it"]],
@@ -575,6 +582,14 @@ private struct Validator {
             for a in c.apps {
                 claimed.formUnion(a.aliases)
                 claimed.insert(Normalize.words(a.name))
+            }
+        }
+        // "<switch verb> <alias>" ("open zip squeal settings") reaches an
+        // aliased app whether or not bare app names are on; a new built-in
+        // phrase spelling that whole form must not take it over (#39 review).
+        for a in c.apps {
+            for name in a.aliases + [Normalize.words(a.name)] {
+                for verb in c.verbs[.switch] ?? [] { claimed.insert(verb + name) }
             }
         }
         let addedVerbs = Config.Verb.allCases.filter(userVerbs.contains).flatMap { v in

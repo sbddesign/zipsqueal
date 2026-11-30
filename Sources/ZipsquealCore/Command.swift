@@ -25,6 +25,8 @@ public enum Command: Equatable, Sendable {
     case about
     /// "show history": open the History window (#23).
     case showHistory
+    /// "zipsqueal settings": opens zipsqueal's Settings window.
+    case showSettings
     /// "copy last": put the most recent transcript on the clipboard.
     case copyLast
     /// "select <label>": focus (and where possible select) an element without pressing it.

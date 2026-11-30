@@ -405,4 +405,37 @@ final class HistoryPhrasesGiveWayTests: XCTestCase {
         XCTAssertEqual(g.parse("grab that"), .copyLast)
         XCTAssertNotEqual(g.parse("copy last"), .copyLast)
     }
+
+    // Notch follow-up: a voice route to zipsqueal's own Settings.
+    func testZipsquealSettingsPhrases() {
+        let g = CommandGrammar()
+        for t in ["Zipsqueal settings.", "zip squeal settings", "Open Zipsqueal settings.", "open zip squeal settings", "show zipsqueal settings"] {
+            XCTAssertEqual(g.parse(t), .showSettings, t)
+        }
+        // Bare "settings" still reaches System Settings.
+        XCTAssertEqual(g.parse("settings", appNames: ["System Settings"]), .switchTo(app: "settings"))
+        XCTAssertEqual(g.parse("open settings"), .switchTo(app: "settings"))
+        XCTAssertEqual(Command.showSettings.logName, "show-settings")
+        XCTAssertFalse(Command.showSettings.needsAccessibility)
+        XCTAssertNil(HistoryEntry.from(ActionRecord(time: Date(), transcript: "zipsqueal settings", command: "show-settings", result: "ok"), mode: "command"))
+    }
+
+    func testZipsquealSettingsGivesWayToUserBindings() throws {
+        // New built-in: a user's macro or alias on the same words keeps working.
+        let m = try load(#"{"version":1,"commands":[{"say":["zipsqueal settings"],"keys":"cmd+,"}]}"#)
+        XCTAssertEqual(CommandGrammar(config: m).parse("zipsqueal settings"), .macro(0))
+        XCTAssertEqual(CommandGrammar(config: m).parse("open zipsqueal settings"), .showSettings)
+    }
+
+    // #39 review: "open <alias>" keeps reaching an app aliased like the new phrase.
+    func testSwitchVerbPlusAliasKeepsItsApp() throws {
+        for bare in [true, false] {
+            let c = try load(#"{"version":1,"bareAppNames":\#(bare),"apps":[{"name":"Hermes","aliases":["zip squeal settings"]}]}"#)
+            let g = CommandGrammar(config: c)
+            XCTAssertEqual(g.parse("open zip squeal settings", appNames: ["Hermes"]), .switchTo(app: "Hermes"), "bare \(bare)")
+            XCTAssertEqual(g.parse("go to zip squeal settings", appNames: ["Hermes"]), .switchTo(app: "Hermes"), "bare \(bare)")
+            // Spellings the alias doesn't cover still open Settings.
+            XCTAssertEqual(g.parse("open zipsqueal settings", appNames: ["Hermes"]), .showSettings, "bare \(bare)")
+        }
+    }
 }

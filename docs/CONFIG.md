@@ -44,7 +44,8 @@ JSON has no comments, so every object can carry a `"note"` string, which zipsque
     "previousItem": ["previous", "previous item", "shift tab"],
     "activate": ["activate", "press that", "press it"],
     "showHistory": ["show history", "history"],
-    "copyLast": ["copy last", "copy that", "copy the last one"]
+    "copyLast": ["copy last", "copy that", "copy the last one"],
+    "showSettings": ["zipsqueal settings", "zip squeal settings", "zipsquil settings", "open zipsqueal settings", "open zip squeal settings", "open zipsquil settings", "show zipsqueal settings"]
   },
   "bareAppNames": true,
   "apps": [
