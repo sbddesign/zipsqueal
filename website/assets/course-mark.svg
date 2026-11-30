@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Marketing-only mark (#30 direction C "Overprint"): the Z of the app
+       icon drawn as an orienteering course: start triangle, two controls,
+       finish double ring. NEVER use below 96 px or as the app/menu bar icon;
+       assets/icon.svg is canonical for every small use. See DESIGN.md. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4b6bff"/>
+      <stop offset="1" stop-color="#8a3dff"/>
+    </linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
+  <path d="M300 250 H724 a96 96 0 0 1 96 96 V630 a96 96 0 0 1 -96 96 H480 L340 830 L370 726 H300 a96 96 0 0 1 -96 -96 V346 a96 96 0 0 1 96 -96 Z" fill="#fbfaff"/>
+  <polyline points="395,372 629,372 395,604 629,604" fill="none" stroke="#7a22d6" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="629" cy="372" r="46" fill="#fbfaff" stroke="#7a22d6" stroke-width="22"/>
+  <circle cx="395" cy="604" r="46" fill="#fbfaff" stroke="#7a22d6" stroke-width="22"/>
+  <path d="M395 312 L452 410 L338 410 Z" fill="#fbfaff" stroke="#7a22d6" stroke-width="22" stroke-linejoin="round"/>
+  <circle cx="629" cy="604" r="58" fill="#fbfaff" stroke="#7a22d6" stroke-width="20"/>
+  <circle cx="629" cy="604" r="28" fill="none" stroke="#7a22d6" stroke-width="18"/>
+</svg>

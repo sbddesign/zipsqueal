@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>zipsqueal: local voice control for macOS</title>
+<meta name="description" content="Say it, and your Mac does it. zipsqueal is voice control and dictation for macOS that runs entirely on your Mac. Open source, MIT.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script src="story.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <div class="wrap top-in">
+    <a class="brand" href="/" aria-label="zipsqueal home">
+      <img src="assets/icon.svg" width="28" height="28" alt="">
+      <span>zipsqueal</span>
+    </a>
+    <nav aria-label="Site">
+      <a href="#say">Commands</a>
+      <a href="#install">Install</a>
+      <a href="https://github.com/sbddesign/zipsqueal">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+
+<!-- HERO: one person, one laptop, three apps, no hands. -->
+<section class="hero">
+  <div class="wrap">
+    <h1>Say it. Your Mac does it.</h1>
+    <p class="lede">Voice control and dictation that never leave your Mac.</p>
+  </div>
+
+  <figure class="stage" id="story" aria-labelledby="story-cap">
+    <div class="voice" aria-hidden="true">
+      <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+    </div>
+
+    <div class="laptop">
+      <div class="lid">
+        <div class="screen" aria-hidden="true">
+          <!-- A real-size 1280x800 desktop, scaled to fit the screen. -->
+          <div class="desk">
+            <div class="menubar">
+              <span class="mb-logo"></span>
+              <b class="mb-app">Signal</b><span>File</span><span>Edit</span><span>View</span><span>Window</span><span>Help</span>
+              <span class="mb-right"><img src="assets/menubar.svg" width="16" height="16" alt=""><i class="mb-wifi"></i><i class="mb-batt"></i><span>Mon 30 Nov 11:13</span></span>
+            </div>
+
+            <!-- Obsidian lookalike (dark) -->
+            <div class="win w-obsidian" data-win="obsidian">
+              <div class="ob-ribbon"><i></i><i></i><i></i><i></i></div>
+              <div class="ob-files">
+                <div class="ob-head"><i class="tl r"></i><i class="tl y"></i><i class="tl g"></i></div>
+                <p class="ob-vault">Notes</p>
+                <ul>
+                  <li class="dir">Daily</li>
+                  <li class="dir open">Projects</li>
+                  <li class="dir open in1">zipsqueal</li>
+                  <li class="in2 rn" data-press="obs-link">Release notes</li>
+                  <li class="in2">Roadmap</li>
+                  <li class="in2">Hands-free ideas</li>
+                  <li class="dir">Reading</li>
+                  <li class="on" data-file="ideas">Ideas</li>
+                  <li>Inbox</li>
+                </ul>
+              </div>
+              <div class="ob-main">
+                <div class="ob-tabs"><span class="tab on" data-tab>Ideas</span></div>
+                <div class="ob-note" data-page="ideas">
+                  <h2>Ideas</h2>
+                  <p>Things to try this month.</p>
+                  <ul><li>Make the Z mark move on the website</li><li>Hands-free mode: one press, many commands</li><li>Number hints for menus</li></ul>
+                </div>
+                <div class="ob-note" data-page="release" hidden>
+                  <p class="ob-crumb">Projects / zipsqueal</p>
+                  <h2>Release notes</h2>
+                  <h3>0.4</h3>
+                  <ul>
+                    <li>New look for Settings, History and the readout</li>
+                    <li>A voice detector drops typing, breathing and fan noise before whisper</li>
+                    <li><code>next</code> works on GitHub and in Buzz</li>
+                    <li><code>pick</code> accepts names: “pick Infinite Video”</li>
+                  </ul>
+                  <h3>0.3</h3>
+                  <ul><li>History window with Copy</li><li>Settings for both keys</li></ul>
+                </div>
+                <div class="ob-status">143 words · 812 characters</div>
+              </div>
+            </div>
+
+            <!-- Hermes lookalike (agent chat) -->
+            <div class="win w-hermes" data-win="hermes">
+              <div class="he-side">
+                <div class="ob-head"><i class="tl r"></i><i class="tl y"></i><i class="tl g"></i></div>
+                <p class="he-new">New chat</p>
+                <p class="he-label">Today</p>
+                <ul><li class="on">Morning check-in</li><li>Lisbon trip plan</li></ul>
+                <p class="he-label">Yesterday</p>
+                <ul><li>Grocery list</li><li>Fix the printer</li><li>Book club notes</li></ul>
+              </div>
+              <div class="he-main">
+                <div class="he-title">Morning check-in</div>
+                <div class="he-thread">
+                  <div class="he-msg bot"><b>Hermes</b><p>Morning. You have two meetings today and Sam is waiting on a reply. Anything on your mind?</p></div>
+                  <div class="he-msg me" data-reveal="her-sent"><p>Sam says the new build is out. What changed?</p></div>
+                  <div class="he-msg bot" data-reveal="her-reply"><b>Hermes</b><p>Version 0.4 brings a new look for Settings, History and the readout, plus a voice detector that ignores typing and fan noise. The full notes are in your vault under Projects › zipsqueal › Release notes.</p></div>
+                </div>
+                <div class="he-compose"><span class="field" data-type="her-field" data-ph="Message Hermes"></span><span class="send" data-press="her-send"></span></div>
+              </div>
+            </div>
+
+            <!-- Signal lookalike -->
+            <div class="win w-signal front" data-win="signal">
+              <div class="sg-side">
+                <div class="ob-head"><i class="tl r"></i><i class="tl y"></i><i class="tl g"></i></div>
+                <div class="sg-search">Search</div>
+                <ul>
+                  <li class="on"><em class="a1">SR</em><div><b>Sam Rivera</b><span data-preview>See you at 1</span></div><time>11:13</time></li>
+                  <li><em class="a2">AB</em><div><b>ATL BitLab</b><span>Rae: slides are up</span></div><time>10:52</time></li>
+                  <li><em class="a3">JM</em><div><b>Jordan Mills</b><span>Haha yes</span></div><time>9:40</time></li>
+                  <li><em class="a4">M</em><div><b>Mom</b><span>Call me when you can</span></div><time>Sun</time></li>
+                  <li><em class="a5">PC</em><div><b>Priya Chen</b><span>Thanks!</span></div><time>Sat</time></li>
+                </ul>
+              </div>
+              <div class="sg-main">
+                <div class="sg-head"><em class="a1">SR</em><b>Sam Rivera</b></div>
+                <div class="sg-thread">
+                  <p class="day">Today</p>
+                  <p class="b in">Lunch at 1?</p>
+                  <p class="b out">Yes, see you at 1</p>
+                  <p class="b in" data-reveal="sig-new">New zipsqueal build is up. Did you try it yet?</p>
+                </div>
+                <div class="sg-compose"><span>Message</span></div>
+              </div>
+            </div>
+
+            <!-- zipsqueal readout: the real card, real size, top right -->
+            <div class="readout" data-state="info" hidden>
+              <p class="cap"><i class="mark"></i><span class="word">LISTENING</span></p>
+              <p class="line you"><b class="tag">YOU</b><span class="said"></span></p>
+              <p class="line zsq"><b class="tag">ZSQ</b><span class="did"></span></p>
+            </div>
+
+            <div class="dock">
+              <i class="d-finder"></i><i class="d-signal run"></i><i class="d-hermes run"></i><i class="d-obsidian run"></i><i class="d-mail"></i><i class="d-term"></i>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="base"></div>
+    </div>
+
+    <figcaption id="story-cap">
+      <p class="subtitle" aria-hidden="true"></p>
+      <span class="sr">An example that loops: a message from Sam arrives in Signal. Spoken: “Hermes.” zipsqueal switches to Hermes. Dictated: “Sam says the new build is out. What changed?” Spoken: “Click send.” Hermes replies that the notes are in the vault. Spoken: “Obsidian.”, then “Click release notes.” The release notes open.</span>
+      <button class="pause" type="button" data-ctl="story" aria-controls="story" aria-label="Pause animation"><i></i><i></i></button>
+    </figcaption>
+  </figure>
+</section>
+
+<!-- SAY WHAT YOU'D CLICK: one vignette per command family -->
+<section id="say" class="say">
+  <div class="wrap">
+    <h2>Say what you’d click.</h2>
+    <p class="sub">Names are matched loosely against what’s on screen. Every phrase below is one you can say. Point at an example to play it.</p>
+
+    <div class="vgrid">
+      <article tabindex="0" class="vig" data-vig="focus" aria-label="Moving focus: next, previous, next three">
+        <div class="ui buttons">
+          <span>Code</span><span>Issues</span><span>Pulls</span><span>Actions</span><span>Wiki</span><span>Settings</span>
+        </div>
+        <p class="says"><q>next</q><q>previous</q><q>next three</q></p>
+        <h3>Move focus</h3>
+      </article>
+
+      <article tabindex="0" class="vig" data-vig="click" aria-label="Clicking by name: click send">
+        <div class="ui composer">
+          <span class="field">on my way</span><span class="btn-ui" data-press>Send</span>
+        </div>
+        <p class="says"><q>click send</q></p>
+        <h3>Click anything by its name</h3>
+      </article>
+
+      <article tabindex="0" class="vig" data-vig="numbers" aria-label="Numbers: show numbers, then pick four">
+        <div class="ui toolbar">
+          <span>Bold<b>1</b></span><span>Italic<b>2</b></span><span>Link<b>3</b></span><span>Image<b>4</b></span><span>List<b>5</b></span>
+        </div>
+        <p class="says"><q>show numbers</q><q>pick four</q></p>
+        <h3>No label? Use a number</h3>
+      </article>
+
+      <article tabindex="0" class="vig" data-vig="select" aria-label="Select, then activate: select inbox, activate">
+        <div class="ui list">
+          <span>Today</span><span>Inbox</span><span>Archive</span><span>Trash</span>
+        </div>
+        <p class="says"><q>select inbox</q><q>activate</q></p>
+        <h3>Select first, press later</h3>
+      </article>
+
+      <article tabindex="0" class="vig" data-vig="fields" aria-label="Fields: next field, unfocus">
+        <div class="ui form">
+          <label>Name<span class="input"></span></label><label>Email<span class="input"></span></label>
+        </div>
+        <p class="says"><q>next field</q><q>unfocus</q></p>
+        <h3>In and out of text boxes</h3>
+      </article>
+
+      <article tabindex="0" class="vig" data-vig="dictate" aria-label="Typing: type on my way, or dictate with the other key">
+        <div class="ui note-ui"><span class="typed"></span></div>
+        <p class="says"><q>type on my way</q><q class="dict">grab coffee filters</q></p>
+        <h3>Type it, or hold the other key to dictate</h3>
+      </article>
+
+      <article tabindex="0" class="vig" data-vig="windows" aria-label="Windows: escape closes a menu, window notes raises a window">
+        <div class="ui stack">
+          <span class="sw" data-w="notes">Notes</span><span class="sw" data-w="drafts">Drafts</span><span class="sw top" data-w="inbox">Inbox<i class="menu">Sort by<br>Date<br>Sender</i></span>
+        </div>
+        <p class="says"><q>escape</q><q>window notes</q></p>
+        <h3>Close menus, raise windows</h3>
+      </article>
+
+      <article tabindex="0" class="vig" data-vig="history" aria-label="History: history opens recent transcripts, copy last copies the newest">
+        <div class="ui hist">
+          <span class="hl">Grab coffee filters</span><span class="hl">On my way</span><span class="toast">Copied</span>
+        </div>
+        <p class="says"><q>history</q><q>copy last</q></p>
+        <h3>Get back what you said</h3>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- PRIVATE: short -->
+<section class="private wrap" aria-labelledby="priv-h">
+  <h2 id="priv-h">Nothing leaves your Mac.</h2>
+  <ul class="proof">
+    <li><b>No network code.</b> A test and a script check the source and the built app for it.</li>
+    <li><b>Transcribed locally</b> by whisper.cpp, after a local voice detector filters out noise.</li>
+    <li><b>Mic on only while you talk:</b> while the key is held, or until you stop a recording.</li>
+  </ul>
+</section>
+
+<!-- CLOSE: the course mark draws itself -->
+<section id="install" class="close" aria-labelledby="inst-h">
+  <div class="wrap close-in">
+    <svg class="course" viewBox="100 100 824 824" width="240" height="240" role="img" aria-label="The zipsqueal mark: a speech bubble whose Z is a course from a start triangle through two checkpoints to a finish ring.">
+      <defs><linearGradient id="cbg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4b6bff"/><stop offset="1" stop-color="#8a3dff"/></linearGradient></defs>
+      <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#cbg)"/>
+      <path d="M300 250 H724 a96 96 0 0 1 96 96 V630 a96 96 0 0 1 -96 96 H480 L340 830 L370 726 H300 a96 96 0 0 1 -96 -96 V346 a96 96 0 0 1 96 -96 Z" fill="#fbfaff"/>
+      <polyline class="leg" pathLength="1" points="395,372 629,372 395,604 629,604" fill="none" stroke="#7a22d6" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
+      <path class="ctrl c0" d="M395 312 L452 410 L338 410 Z" fill="#fbfaff" stroke="#7a22d6" stroke-width="22" stroke-linejoin="round"/>
+      <circle class="ctrl c1" cx="629" cy="372" r="46" fill="#fbfaff" stroke="#7a22d6" stroke-width="22"/>
+      <circle class="ctrl c2" cx="395" cy="604" r="46" fill="#fbfaff" stroke="#7a22d6" stroke-width="22"/>
+      <g class="ctrl c3"><circle cx="629" cy="604" r="58" fill="#fbfaff" stroke="#7a22d6" stroke-width="20"/><circle cx="629" cy="604" r="28" fill="none" stroke="#7a22d6" stroke-width="18"/></g>
+    </svg>
+    <div>
+      <h2 id="inst-h">From what you say to what happens.</h2>
+      <p class="sub">There’s no download yet. Build it from source on macOS 14 or later.</p>
+<pre><code>git clone https://github.com/sbddesign/zipsqueal
+cd zipsqueal
+scripts/signing-identity.sh
+scripts/fetch-model.sh
+scripts/fetch-model.sh silero
+scripts/bundle.sh
+open build/Zipsqueal.app</code></pre>
+      <p class="sub">Grant Accessibility and Microphone when asked. Details in the <a href="https://github.com/sbddesign/zipsqueal#build">README</a>.</p>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-in">
+    <p class="brand small"><img src="assets/icon.svg" width="20" height="20" alt=""><span>zipsqueal</span></p>
+    <p>Open source under the MIT License · <a href="https://github.com/sbddesign/zipsqueal">github.com/sbddesign/zipsqueal</a></p>
+  </div>
+</footer>
+</body>
+</html>
