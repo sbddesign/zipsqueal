@@ -82,9 +82,17 @@ enum Actions {
         r.method = "CGEvent Esc"
     }
 
-    /// Blur the field focused at key press. AX has no "blur" action: try
-    /// AXFocused=false on the field, then moving focus to its window, and
-    /// report which (if either) the app honoured.
+    /// Takes focus out of the field focused at key press. AX has no "blur"
+    /// action, and apps honour different requests (owner run 2: Esc alone
+    /// left the Hermes input focused). Tries, in order, and verifies each by
+    /// re-reading the app's focused element:
+    ///   1. AXFocused = false on the field
+    ///   2. the app's AXFocusedUIElement = the window
+    ///   3. AXFocused = true on the AXWebArea the field sits in (web/Electron)
+    ///   4. Shift-Tab, only for a field inside a web area, where it moves
+    ///      focus to the previous control instead of typing anything
+    /// The log's `method` lists every attempt, so per-app results can be
+    /// read straight from a live run.
     static func unfocus(_ s: AXSnapshot, _ r: inout ActionRecord) {
         guard let app = s.app, let field = s.focused else {
             r.result = "no-match: nothing focused at key press"
@@ -93,37 +101,54 @@ enum Actions {
         let axApp = AXElement.app(app.processIdentifier)
         r.matched = "\(field.role) \(field.label ?? "")"
         func moved() -> Bool {
-            Thread.sleep(forTimeInterval: 0.05)
+            Thread.sleep(forTimeInterval: 0.08)
             guard let now = axApp.element(kAXFocusedUIElementAttribute) else { return true }
             return !(now == field)
         }
-        let e1 = field.set(kAXFocusedAttribute, kCFBooleanFalse)
-        if e1 == .success, moved() {
-            r.method = "AXFocused=false"
-            r.result = "ok"
-            return
+        var tried: [String] = []
+        func attempt(_ name: String, _ err: AXError) -> Bool {
+            let ok = err == .success && moved()
+            tried.append("\(name): \(err == .success ? (ok ? "moved" : "accepted, focus stayed") : err.name)")
+            return ok
         }
-        var e2 = AXError.noValue
-        if let window = s.window {
-            e2 = axApp.set(kAXFocusedUIElementAttribute, window.ref)
-            if e2 == .success, moved() {
-                r.method = "app AXFocusedUIElement=window"
-                r.result = "ok"
-                return
+        func done(_ how: String) {
+            r.method = tried.joined(separator: "; ")
+            r.result = "ok (\(how))"
+        }
+
+        if attempt("AXFocused=false", field.set(kAXFocusedAttribute, kCFBooleanFalse)) { return done("AXFocused=false") }
+        if let window = s.window,
+           attempt("focus window", axApp.set(kAXFocusedUIElementAttribute, window.ref)) { return done("focus window") }
+
+        // The web area the field is in, from the press-time tree.
+        let webArea: AXElement? = s.nodes.firstIndex { $0.element == field }.flatMap { i in
+            var p = s.nodes[i].parent
+            while let pi = p {
+                if s.nodes[pi].role == "AXWebArea" { return s.nodes[pi].element }
+                p = s.nodes[pi].parent
             }
+            return nil
         }
-        r.method = "AXFocused=false (\(e1.name)), AXFocusedUIElement=window (\(e2.name))"
-        r.result = "unsupported: \(app.localizedName ?? "app") kept focus on \(field.role); try \"escape\""
+        if let webArea {
+            if attempt("focus web area", webArea.set(kAXFocusedAttribute, kCFBooleanTrue)) { return done("focus web area") }
+            var kr = ActionRecord(time: Date(), transcript: "", command: "", result: "")
+            postKey(48, flags: .maskShift, &kr) // kVK_Tab
+            let ok = kr.result == "ok" && moved()
+            tried.append("Shift-Tab: \(ok ? "moved" : "focus stayed")")
+            if ok { return done("Shift-Tab") }
+        }
+        r.method = tried.joined(separator: "; ")
+        r.result = "unsupported: \(app.localizedName ?? "app") kept focus on \(field.role); try \"escape\", or just say an app name"
     }
 
-    private static func postKey(_ code: CGKeyCode, _ r: inout ActionRecord) {
+    private static func postKey(_ code: CGKeyCode, flags: CGEventFlags = [], _ r: inout ActionRecord) {
         let src = CGEventSource(stateID: .hidSystemState)
         for down in [true, false] {
             guard let ev = CGEvent(keyboardEventSource: src, virtualKey: code, keyDown: down) else {
                 r.result = "failed: CGEvent"
                 return
             }
-            ev.flags = [] // the hotkey's modifiers may still be physically held
+            ev.flags = flags // exactly these; the hotkey's modifiers may still be physically held
             ev.post(tap: .cghidEventTap)
         }
         r.result = "ok"
@@ -188,23 +213,28 @@ enum Actions {
             r.result = "ok"
             return
         }
-        let err = AXElement.app(app.processIdentifier).set(kAXFrontmostAttribute, kCFBooleanTrue)
-        if waitFrontmost(app) {
-            r.method = "AXFrontmost"
-            r.result = "ok"
-        } else {
-            r.method = "AXFrontmost"
-            r.result = "failed: still not frontmost (AX \(err.name))"
+        // The AX fallback needs the Accessibility grant.
+        guard AXIsProcessTrusted() else {
+            r.method = "NSRunningApplication.activate"
+            r.result = "failed: not frontmost after activate (the AXFrontmost fallback needs Accessibility, not granted)"
+            return
         }
+        let err = AXElement.app(app.processIdentifier).set(kAXFrontmostAttribute, kCFBooleanTrue)
+        r.method = "AXFrontmost"
+        r.result = waitFrontmost(app) ? "ok" : "failed: still not frontmost (AXFrontmost: \(err.name))"
     }
 
-    private static func waitFrontmost(_ app: NSRunningApplication, timeout: TimeInterval = 0.4) -> Bool {
+    /// Waits for `app` to be frontmost, as NSWorkspace sees it. AX can't
+    /// be the judge: without the Accessibility grant every AX read fails,
+    /// and owner run 2 logged working switches as "still not frontmost".
+    /// This runs on the work queue, so the read hops to the main thread,
+    /// where NSWorkspace keeps frontmostApplication current. The main
+    /// thread never waits on the work queue, so this can't deadlock.
+    private static func waitFrontmost(_ app: NSRunningApplication, timeout: TimeInterval = 0.6) -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
-        // Ask AX, not NSWorkspace: this runs off the main thread, where
-        // NSWorkspace.frontmostApplication would not update.
-        let ax = AXElement.app(app.processIdentifier)
         while Date() < deadline {
-            if ax.bool(kAXFrontmostAttribute) == true { return true }
+            let front = DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication?.processIdentifier }
+            if front == app.processIdentifier { return true }
             Thread.sleep(forTimeInterval: 0.02)
         }
         return false
