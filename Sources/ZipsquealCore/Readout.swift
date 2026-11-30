@@ -46,3 +46,43 @@ public enum Readout {
         return .refused
     }
 }
+
+/// The menu's status line and the "ready" readout, derived from the app's
+/// current state every time, so a late event (the model finishing loading,
+/// a config save, a permission change) can never show stale text: e.g.
+/// "Ready" while no hotkeys are registered, or an old hotkey error after a
+/// save fixed them.
+public struct AppStatus: Equatable, Sendable {
+    public var modelLoaded = false
+    public var modelError: String?
+    public var axTrusted = false
+    /// The registered pair; nil when none is.
+    public var hotkeys: HotkeyBindings.Pair?
+    /// Why registration failed, when `hotkeys` is nil.
+    public var hotkeyError: String?
+    /// The config file couldn't be used (cleared by a successful reload).
+    public var configError: String?
+
+    public init() {}
+
+    public var statusLine: String {
+        if let e = modelError { return "Model: \(e)" }
+        guard let h = hotkeys else { return "No hotkeys registered: set working ones in the config file, or relaunch" }
+        if !axTrusted { return "Accessibility not granted: click Grant Accessibility…" }
+        if !modelLoaded { return "Loading model…" }
+        return "Ready: \(h.command) commands, \(h.dictation) dictation"
+    }
+
+    /// The readout for "where things stand", most urgent first.
+    public var readout: (text: String, state: ReadoutState) {
+        if let e = modelError { return ("zipsqueal: \(e)", .error) }
+        if hotkeys == nil {
+            return ("No hotkeys registered" + (hotkeyError.map { ": \($0)" } ?? "") + ". Set working ones in the config file (it reloads on save), or relaunch.", .error)
+        }
+        if let e = configError { return (e, .error) }
+        if !axTrusted { return (Readout.accessibilityMissing, .error) }
+        if !modelLoaded { return ("Loading model…", .working) }
+        let h = hotkeys!
+        return ("zipsqueal ready: hold \(h.command) for commands, \(h.dictation) to dictate", .info)
+    }
+}
