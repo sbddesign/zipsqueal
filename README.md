@@ -21,7 +21,7 @@ Commands (Option+Space):
 | `click <label>` (or `press`) | presses the best-matching button, link, tab or menu item in the front window |
 | `next field` / `previous field` | moves focus to the next / previous text input |
 | `escape` (or `cancel`) | sends the Esc key to the front app |
-| `unfocus` (or `defocus`) | takes focus out of the current text field, if the app allows it through AX; otherwise logs `unsupported`, so try `escape` |
+| `unfocus` (or `defocus`) | takes focus out of the current text field. It tries, in order, clearing the field's focus, focusing the window, focusing the page (web and Electron apps), and Shift-Tab (web fields only), and checks after each one. The log's `method` shows what worked in each app. If nothing does, it says `unsupported`. You never need it just to switch apps: say the app name |
 | `show numbers` (or `numbers`) | draws a numbered badge on every button, link and text field in the front window |
 | `pick <N>` ("pick 12", "pick twelve") | presses that numbered element, or focuses it if it's a text field, then hides the numbers |
 | `hide numbers` | hides them; so do the Esc key and saying "escape" while they're shown |
@@ -43,6 +43,7 @@ Names are matched loosely against what is on screen right now: running app names
 Needs macOS 14+, and Xcode 16+ or its command line tools (built with Swift 6.2 / Xcode 26.2).
 
 ```sh
+scripts/signing-identity.sh # once: a local signing identity so permission grants survive rebuilds
 scripts/fetch-model.sh      # 148 MB ggml-base.en model -> ~/Library/Application Support/zipsqueal/models/
 swift test                  # unit tests: grammar, matcher, hotkey parsing, no-network scan
 scripts/bundle.sh           # builds build/Zipsqueal.app (release, ad-hoc signed)
@@ -50,7 +51,11 @@ scripts/check-no-network.sh
 open build/Zipsqueal.app
 ```
 
-On first launch macOS asks for **Accessibility** and **Microphone**. Grant both, then quit and reopen Zipsqueal (Accessibility only takes effect on relaunch). The bundle is ad-hoc signed, so **each rebuild needs Accessibility granted again**: remove Zipsqueal from the list under System Settings › Privacy & Security › Accessibility, then add it back.
+On first launch macOS asks for **Accessibility** and **Microphone**. Grant both.
+
+**Why `signing-identity.sh`:** macOS ties those grants to the app's code signature. Without the script, `bundle.sh` signs ad hoc. An ad-hoc signature changes on every build, so each rebuild silently loses the grants (owner run 2 ran with every accessibility call refused for this reason). The script makes a self-signed code-signing certificate in its own keychain under `~/Library/Application Support/zipsqueal/signing`, and `bundle.sh` signs with it. The grant then survives rebuilds. It doesn't touch your login keychain, and `scripts/signing-identity.sh --remove` undoes it. If you set it up after granting with an ad-hoc build, remove Zipsqueal from System Settings › Privacy & Security › Accessibility and add it again once.
+
+**If Accessibility is missing,** the menu bar shows `zsq ⚠`, and the menu has **Grant Accessibility…**, which opens the right Settings pane. Commands that need it say `needs Accessibility (not granted)` instead of failing in confusing ways. `switch to` still works without it. The grant is re-checked every 2 seconds, so you don't need to relaunch.
 
 **Hotkey conflict:** Handy also uses Option+Space by default. Quit Handy or change its key before you start zipsqueal. Otherwise both apps react to the key. The dictation key, Ctrl+Option+D, avoids Handy's keys (Option+Space, Option+Shift+Space) and macOS's input-source keys (Ctrl+Space, Ctrl+Option+Space). To change either key:
 

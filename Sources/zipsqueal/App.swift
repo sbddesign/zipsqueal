@@ -38,6 +38,9 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var busy = false
     private var snapshot: AXSnapshot?
     private var flagLog: [pid_t: String] = [:]
+    /// Accessibility, re-checked every 2 s and on every key press. Main thread.
+    private var axTrusted = false
+    private var grantItem: NSMenuItem!
 
     init(hotkey: HotkeySpec, dictationHotkey: HotkeySpec, usePrompt: Bool) {
         hotkeySpec = hotkey
@@ -51,6 +54,10 @@ final class AppController: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
         statusLine = NSMenuItem(title: "Starting…", action: nil, keyEquivalent: "")
         menu.addItem(statusLine)
+        grantItem = NSMenuItem(title: "Grant Accessibility…", action: #selector(openAccessibilitySettings), keyEquivalent: "")
+        grantItem.target = self
+        grantItem.isHidden = true
+        menu.addItem(grantItem)
         menu.addItem(.separator())
         menu.addItem(withTitle: "Open action log", action: #selector(openLog), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Quit zipsqueal", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
@@ -61,6 +68,11 @@ final class AppController: NSObject, NSApplicationDelegate {
 
         let trusted = AXIsProcessTrustedWithOptions(
             [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
+        axTrusted = trusted
+        applyTrust(trusted, announce: false)
+        // The grant can arrive (or vanish) while running: Settings toggled,
+        // or a rebuild with an ad-hoc signature. Keep checking.
+        Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.refreshTrust() }
         AVCaptureDevice.requestAccess(for: .audio) { ok in
             DispatchQueue.main.async { if !ok { self.setStatus("Microphone permission denied") } }
         }
@@ -74,7 +86,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             ]
         } catch {
             setStatus("Hotkey: \(error)")
-            panel.show("zipsqueal: \(error)")
+            panel.show("zipsqueal: \(error)", state: .error)
             return
         }
 
@@ -110,13 +122,13 @@ final class AppController: NSObject, NSApplicationDelegate {
                 let t = try Transcriber()
                 DispatchQueue.main.async {
                     self.transcriber = t
-                    self.setStatus("Ready: \(self.hotkeySpec) commands, \(self.dictationSpec) dictation\(trusted ? "" : " (grant Accessibility, then relaunch)")")
-                    self.panel.show("zipsqueal ready: hold \(self.hotkeySpec) for commands, \(self.dictationSpec) to dictate")
+                    if self.axTrusted { self.setStatus("Ready: \(self.hotkeySpec) commands, \(self.dictationSpec) dictation") }
+                    self.panel.show(self.axTrusted ? "zipsqueal ready: hold \(self.hotkeySpec) for commands, \(self.dictationSpec) to dictate" : Readout.accessibilityMissing, state: self.axTrusted ? .info : .error)
                 }
             } catch {
                 DispatchQueue.main.async {
                     self.setStatus("\(error)")
-                    self.panel.show("zipsqueal: \(error)")
+                    self.panel.show("zipsqueal: \(error)", state: .error)
                 }
             }
         }
@@ -214,6 +226,44 @@ final class AppController: NSObject, NSApplicationDelegate {
         escHotkey = nil // unregisters, so Esc reaches apps again
     }
 
+    /// Re-reads AXIsProcessTrusted and updates the menu bar if it changed.
+    @discardableResult
+    private func refreshTrust() -> Bool {
+        let now = AXIsProcessTrusted()
+        if now != axTrusted {
+            axTrusted = now
+            applyTrust(now, announce: true)
+        }
+        return now
+    }
+
+    private func applyTrust(_ trusted: Bool, announce: Bool) {
+        grantItem.isHidden = trusted
+        if !recording { statusItem.button?.title = trusted ? "zsq" : "zsq ⚠" }
+        if trusted {
+            if announce {
+                log.note("accessibility granted")
+                setStatus("Ready: \(hotkeySpec) commands, \(dictationSpec) dictation")
+                panel.show("Accessibility granted. Ready.", state: .done)
+                // Flags set while untrusted all failed with apiDisabled.
+                Actions.runningApps().forEach(flagIfChromium)
+            }
+        } else {
+            setStatus("Accessibility not granted: click Grant Accessibility…")
+            if announce {
+                log.note("accessibility lost")
+                panel.show(Readout.accessibilityMissing, state: .error)
+            }
+        }
+    }
+
+    @objc private func openAccessibilitySettings() {
+        // Deep link to Privacy & Security > Accessibility.
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
     private func setStatus(_ s: String) { statusLine.title = s }
 
     @objc private func openLog() { NSWorkspace.shared.open(log.url) }
@@ -223,11 +273,12 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func pressed(_ mode: Mode) {
         guard !recording else { return } // key repeat, or the other key while one is held
         guard transcriber != nil else {
-            panel.show("zipsqueal: model not loaded")
+            panel.show("zipsqueal: model not loaded", state: .error)
             return
         }
+        refreshTrust() // so the result below can't blame "no focused element" on a missing grant
         guard !busy else {
-            panel.show("Busy: still working on the last command. Not listening; press again when this goes away.")
+            panel.show("Busy: still working on the last command. Not listening; press again when this goes away.", state: .refused)
             log.note("press refused: busy")
             return
         }
@@ -242,10 +293,10 @@ final class AppController: NSObject, NSApplicationDelegate {
         do { try recorder.start() } catch {
             recording = false
             statusItem.button?.title = "zsq"
-            panel.show("Mic: \(error)")
+            panel.show("Mic: \(error)", state: .error)
             return
         }
-        panel.show(mode == .command ? "Listening for a command…" : "Dictating…")
+        panel.show(mode == .command ? "Listening for a command…" : "Dictating…", state: .listening)
 
         // Walk the front window's AX tree while you talk, so the work is
         // done by the time you let go. `work` is idle here (presses are
@@ -278,7 +329,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         let releasedAt = DispatchTime.now()
         let samples = recorder.stop()
         let firstAudio = recorder.firstBufferMs
-        panel.show("Transcribing…")
+        panel.show("Transcribing…", state: .working)
 
         let appNames = Actions.runningApps().compactMap(\.localizedName)
         // The vocabulary prompt helps commands and would bias dictation.
@@ -307,24 +358,25 @@ final class AppController: NSObject, NSApplicationDelegate {
             r.timings.snapshotElements = snap.nodes.count
             r.timings.refillMs = snap.refillMs.map(round1)
             r.timings.releaseToTranscriptMs = round1(tText)
-            self.runOnWork(cmd, snap, &r)
+            // Missing Accessibility makes every AX read come back empty, which
+            // would surface as "no focused element" or "nothing to number".
+            // Say what is really wrong instead.
+            if cmd.needsAccessibility && !AXIsProcessTrusted() {
+                r.result = "needs Accessibility (not granted); nothing done"
+            } else {
+                self.runOnWork(cmd, snap, &r)
+            }
             r.timings.releaseToActionMs = round1(ms(since: releasedAt))
             DispatchQueue.main.async {
                 self.busy = false
-                self.statusItem.button?.title = "zsq"
+                self.statusItem.button?.title = self.axTrusted ? "zsq" : "zsq ⚠"
                 self.log.write(r)
-                self.panel.show(Self.readout(r))
+                let out = Readout.render(r)
+                self.panel.show(out.text, state: out.state)
             }
         }
     }
 
-    static func readout(_ r: ActionRecord) -> String {
-        var s = "“\(r.transcript)”\n\(r.command)"
-        if let m = r.matched { s += " → \(m)" }
-        s += ": \(r.result)"
-        if let t = r.timings.releaseToActionMs { s += "  (\(Int(t)) ms)" }
-        return s
-    }
 }
 
 func ms(since t: DispatchTime) -> Double { Double(DispatchTime.now().uptimeNanoseconds - t.uptimeNanoseconds) / 1e6 }
@@ -388,7 +440,9 @@ final class ReadoutPanel {
         panel.contentView?.addSubview(label)
     }
 
-    func show(_ text: String) {
+    /// `state` says what the line is about; how each state looks is
+    /// ReadoutPanel's business (#11).
+    func show(_ text: String, state: ReadoutState = .info) {
         label.stringValue = text
         if let screen = NSScreen.main {
             let f = screen.visibleFrame

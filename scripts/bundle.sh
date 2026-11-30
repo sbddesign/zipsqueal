@@ -35,9 +35,23 @@ cat > "$app/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-# Ad-hoc signature. macOS ties permission grants to it, and every rebuild
-# changes it: after rebuilding, remove and re-add Zipsqueal under
-# Privacy & Security > Accessibility.
-codesign --force --sign - "$app/Contents/Frameworks/whisper.framework"
-codesign --force --sign - --identifier me.delor.zipsqueal "$app"
+# Signing. macOS ties the Accessibility and Microphone grants to the
+# app's designated requirement. With the local identity from
+# scripts/signing-identity.sh that requirement is stable, so grants survive
+# rebuilds. Without it the signature is ad hoc, its requirement is the
+# cdhash, and every rebuild silently drops the grants.
+signdir="${ZSQ_SIGNING_DIR:-$HOME/Library/Application Support/zipsqueal/signing}"
+if [ -f "$signdir/identity" ] && [ -f "$signdir/keychain-password" ]; then
+  identity="$(cat "$signdir/identity")"
+  security unlock-keychain -p "$(cat "$signdir/keychain-password")" "$signdir/zipsqueal-signing.keychain-db"
+  codesign --force --sign "$identity" "$app/Contents/Frameworks/whisper.framework"
+  codesign --force --sign "$identity" --identifier me.delor.zipsqueal "$app"
+  echo "signed with the local zipsqueal identity $identity"
+else
+  codesign --force --sign - "$app/Contents/Frameworks/whisper.framework"
+  codesign --force --sign - --identifier me.delor.zipsqueal "$app"
+  echo "WARNING: ad-hoc signature. Accessibility and Microphone grants will be lost on every rebuild." >&2
+  echo "         Run scripts/signing-identity.sh once to fix that." >&2
+fi
+codesign -d -r- "$app" 2>&1 | sed -n 's/^designated => /designated requirement: /p'
 echo "built $app"

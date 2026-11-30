@@ -23,6 +23,20 @@ struct AXElement: Equatable, @unchecked Sendable {
 
     func bool(_ name: String) -> Bool? { (attr(name) as? NSNumber)?.boolValue }
 
+    /// Like `element`, but keeps the difference between "no value" and a
+    /// failed read.
+    func focusRead(_ name: String = kAXFocusedUIElementAttribute) -> FocusRead<AXElement> {
+        var v: CFTypeRef?
+        let err = AXUIElementCopyAttributeValue(ref, name as CFString, &v)
+        switch err {
+        case .success:
+            guard let v, CFGetTypeID(v) == AXUIElementGetTypeID() else { return .failed("not an element") }
+            return .element(AXElement(ref: v as! AXUIElement))
+        case .noValue, .attributeUnsupported: return .none
+        default: return .failed(err.name)
+        }
+    }
+
     func element(_ name: String) -> AXElement? {
         guard let v = attr(name), CFGetTypeID(v) == AXUIElementGetTypeID() else { return nil }
         return AXElement(ref: v as! AXUIElement)

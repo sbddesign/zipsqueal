@@ -39,3 +39,44 @@ public func clickTargetIndices(labels: [String?], pressable: [Bool], parent: [In
     }
     return labeled.filter { !wrappers.contains($0) }
 }
+
+/// Result of reading the focused element: AX can say "there is none"
+/// (`noValue`), return one, or fail. A failed read must never count as
+/// "focus moved".
+public enum FocusRead<E: Equatable>: Equatable {
+    case element(E)
+    case none
+    case failed(String)
+}
+
+/// Did focus leave `field`? nil means unknown (the read failed).
+public func focusLeft<E: Equatable>(_ field: E, _ read: FocusRead<E>) -> Bool? {
+    switch read {
+    case let .element(e): e != field
+    case .none: true
+    case .failed: nil
+    }
+}
+
+/// Before each `unfocus` fallback: is the destination still the one from key
+/// press? The user may have switched apps or windows while transcription
+/// or an earlier fallback ran; a key event must never land elsewhere.
+public enum UnfocusPrecheck: Equatable, Sendable {
+    case proceed
+    case appChanged
+    case windowChanged
+    case fieldChanged
+    case unreadable
+}
+
+public func unfocusPrecheck<E: Equatable>(
+    pid: Int32, livePID: Int32?, window: E?, liveWindow: E?, field: E, liveFocused: FocusRead<E>
+) -> UnfocusPrecheck {
+    guard livePID == pid else { return .appChanged }
+    if let window { guard liveWindow == window else { return .windowChanged } }
+    switch liveFocused {
+    case let .element(e): return e == field ? .proceed : .fieldChanged
+    case .none: return .fieldChanged
+    case .failed: return .unreadable
+    }
+}

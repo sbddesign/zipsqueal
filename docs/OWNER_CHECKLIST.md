@@ -13,6 +13,7 @@ Don't open Zipsqueal yet. The menu app turns on the Electron/Chromium accessibil
 
 ```sh
 cd zipsqueal
+scripts/signing-identity.sh   # once; later rebuilds keep the permission grants
 scripts/fetch-model.sh
 swift test
 scripts/bundle.sh
@@ -49,8 +50,9 @@ It brings each app to the front in turn and, for Chromium/Electron apps, watches
 open build/Zipsqueal.app
 ```
 
-- [ ] macOS asks for Accessibility for Zipsqueal. Grant it.
-- [ ] Quit Zipsqueal (menu bar `zsq` › Quit) and open it again.
+- [ ] If Zipsqueal is already in System Settings › Privacy & Security › Accessibility from an earlier ad-hoc build, remove it with `–` first. That old grant belongs to a signature that no longer exists.
+- [ ] macOS asks for Accessibility for Zipsqueal. Grant it. Within 2 seconds the readout says "Accessibility granted. Ready.", and `zsq ⚠` turns into `zsq`.
+- [ ] **Rebuild check:** run `scripts/bundle.sh` again (it prints `signed with the local zipsqueal identity`), quit and reopen Zipsqueal. The menu bar shows `zsq` with no ⚠, and the log's launch line says `ax_trusted=true`. That means the grant survived the rebuild.
 - [ ] Hold Option+Space and say anything. macOS asks for Microphone. Allow it.
 - [ ] Ctrl+Option+D is the dictation key. If something else on your Mac already uses it, the readout says the hotkey failed. In that case relaunch with `--dictation-hotkey <other>`.
 - [ ] The readout in the top right corner says "zipsqueal ready". The `zsq` menu says "Ready: hold option+space".
@@ -80,7 +82,7 @@ Run every line below in each app. Bring the app to the front yourself (click it)
 | 9 | in a text field, **hold Ctrl+Option+D** and say a normal sentence | the sentence is typed |
 | 10 | in a text field, hold Option+Space and say a normal sentence | **nothing is typed**; the readout says `no-match` |
 | 11 | in a text field, say just "Terminal" (no "go to") | Terminal comes to the front, and nothing is typed in the field |
-| 12 | in a text field: "unfocus" | the cursor leaves the field, or the readout says `unsupported … try "escape"` |
+| 12 | in a text field: "unfocus" (try it in Hermes, Brave and Buzz) | the cursor leaves the field, and the readout says which way worked (`ok (…)`). Otherwise it says `unsupported` |
 | 13 | "escape" | the app reacts to Esc (closes a popup, clears a search, etc.) |
 
 Suggested buttons. Use whatever is really on screen:
