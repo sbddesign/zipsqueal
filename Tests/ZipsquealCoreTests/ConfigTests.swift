@@ -17,6 +17,60 @@ final class ConfigLoadTests: XCTestCase {
         }
     }
 
+    func testOldDefaultFileGetsNewPhrases() {
+        // #21: the owner's file, written by 0.1.0's `config init`, spells out
+        // the old unfocus list. It must still accept "unfocused".
+        let c = ok(#"{"version":1,"phrases":{"unfocus":["unfocus","defocus","blur"],"escape":["escape","press escape","cancel"]}}"#)
+        XCTAssertEqual(c.phrases[.unfocus], Config.defaults.phrases[.unfocus])
+        XCTAssertEqual(CommandGrammar(config: c).parse("Unfocused."), .unfocus)
+        XCTAssertEqual(CommandGrammar(config: c).parse("Escaped."), .escape)
+        // A list the user really changed is kept as is.
+        let u = ok(#"{"version":1,"phrases":{"unfocus":["unfocus","leave field"]}}"#)
+        XCTAssertEqual(u.phrases[.unfocus], [["unfocus"], ["leave", "field"]])
+        XCTAssertEqual(CommandGrammar(config: u).parse("Unfocused."), .noMatch(text: "Unfocused."))
+    }
+
+    func testNewDefaultVariantsYieldToExistingBindings() {
+        // Review of 88399bc: a 0.1.0 file with the shipped unfocus list and a
+        // user macro on "unfocused" must keep loading, and keep its macro.
+        let text = #"{"version":1,"phrases":{"unfocus":["unfocus","defocus","blur"]},"commands":[{"say":["unfocused"],"keys":"cmd+t"}]}"#
+        let c = ok(text)
+        let g = CommandGrammar(config: c)
+        XCTAssertEqual(g.parse("Unfocused."), .macro(0))
+        XCTAssertEqual(g.parse("defocused"), .unfocus, "an unclaimed new variant still works")
+        XCTAssertEqual(g.parse("unfocus"), .unfocus)
+        // Same without a phrases section at all.
+        let d = ok(#"{"version":1,"commands":[{"say":["escaped"],"keys":"cmd+e"}]}"#)
+        XCTAssertEqual(CommandGrammar(config: d).parse("Escaped."), .macro(0))
+        XCTAssertEqual(CommandGrammar(config: d).parse("escape"), .escape)
+        // Every phrase case must be in builtInBefore21 or be newer: guard
+        // against a future case accidentally inheriting "already built in".
+        for ph in Config.Phrase.allCases where Config.builtInBefore21[ph] != nil {
+            XCTAssertTrue(Config.builtInBefore21[ph]!.isSubset(of: Set(Config.defaults.phrases[ph] ?? [])), "\(ph)")
+        }
+        // A configured app alias keeps switching apps (review of c90c88d).
+        let a = ok(#"{"version":1,"apps":[{"name":"Signal","aliases":["unfocused"]}]}"#)
+        XCTAssertEqual(CommandGrammar(config: a).parse("Unfocused.", appNames: ["Signal"]), .switchTo(app: "Signal"))
+        XCTAssertEqual(CommandGrammar(config: a).parse("defocused", appNames: ["Signal"]), .unfocus)
+        // With bare app names off the alias only works after a verb, so the
+        // built-in phrase can have the bare word.
+        let off = ok(#"{"version":1,"bareAppNames":false,"apps":[{"name":"Signal","aliases":["unfocused"]}]}"#)
+        XCTAssertEqual(CommandGrammar(config: off).parse("Unfocused.", appNames: ["Signal"]), .unfocus)
+        XCTAssertEqual(CommandGrammar(config: off).parse("go to unfocused", appNames: ["Signal"]), .switchTo(app: "Signal"))
+        // A user verb that a new default phrase would shadow keeps working.
+        let v = ok(#"{"version":1,"verbs":{"switch":["switch to","go to","open","focus","on"]}}"#)
+        XCTAssertEqual(CommandGrammar(config: v).parse("on Signal", appNames: ["Signal"]), .switchTo(app: "signal"))
+        XCTAssertEqual(CommandGrammar(config: v).parse("on focus"), .switchTo(app: "focus"), "\"on focus\" yields to the user's verb")
+        // But a phrase list the user set themselves still collides loudly.
+        XCTAssertEqual(issues(#"{"version":1,"phrases":{"unfocus":["unfocused"]},"commands":[{"say":["unfocused"],"keys":"cmd+t"}]}"#).count, 1)
+    }
+
+    func testDefaultFileLeavesVerbsAndPhrasesOut() throws {
+        let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(ConfigLoader.defaultFileText().utf8)) as? [String: Any])
+        XCTAssertNil(obj["verbs"])
+        XCTAssertNil(obj["phrases"])
+    }
+
     func testShippedDefaultFilePasses() {
         let c = ok(ConfigLoader.defaultFileText())
         XCTAssertEqual(c.verbs[.switch], Config.defaults.verbs[.switch])
@@ -168,6 +222,26 @@ final class ConfigGrammarTests: XCTestCase {
         // A user phrase that starts like a verb still wins.
         let u = grammar(#"{"version":1,"phrases":{"escape":["press the escape key"]}}"#)
         XCTAssertEqual(u.parse("press the escape key"), .escape)
+    }
+
+    func testCommonMishearingsOfShortCommands() {
+        // #21: the owner said "unfocus", whisper wrote "Unfocused."
+        let g = CommandGrammar()
+        let running = ["Signal", "Obsidian", "Hermes"]
+        for t in ["Unfocused.", "un focus", "On focus.", "defocused", "De-focus."] {
+            XCTAssertEqual(g.parse(t, appNames: running), .unfocus, t)
+        }
+        for t in ["Escaped.", "escape key", "Canceled.", "cancelled"] {
+            XCTAssertEqual(g.parse(t, appNames: running), .escape, t)
+        }
+        XCTAssertEqual(g.parse("Show number."), .showNumbers)
+        XCTAssertEqual(g.parse("show the numbers"), .showNumbers)
+        XCTAssertEqual(g.parse("Hide number"), .hideNumbers)
+        // The switch verb still works, and doesn't take the mishearings.
+        XCTAssertEqual(g.parse("focus Signal", appNames: running), .switchTo(app: "signal"))
+        XCTAssertEqual(g.parse("focused", appNames: running), .noMatch(text: "focused"))
+        // pick still works next to the "show number" phrase.
+        XCTAssertEqual(g.parse("number 7"), .pick(7))
     }
 
     func testMacrosAndScope() {

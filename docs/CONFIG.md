@@ -8,7 +8,7 @@ zipsqueal config init     # write the default file (never overwrites)
 zipsqueal config check    # validate it; exit 0 when valid
 ```
 
-The app writes the default file on first launch. Edits apply right away: the app watches the file. If the file is invalid, the app keeps the last good config and the readout shows the first error. Set `ZSQ_CONFIG=/some/other.json` to use a different file.
+The app writes the default file on first launch. That file leaves `verbs` and `phrases` out, so they follow the built-in defaults as those improve. Add a section only to change it. A phrase list that still matches an earlier release's default exactly (written by 0.1.0's `config init`) is treated the same way. Edits apply right away: the app watches the file. If the file is invalid, the app keeps the last good config and the readout shows the first error. Set `ZSQ_CONFIG=/some/other.json` to use a different file.
 
 Here `zipsqueal` is the binary inside the bundle: `build/Zipsqueal.app/Contents/MacOS/zipsqueal`.
 
@@ -30,10 +30,10 @@ JSON has no comments, so every object can carry a `"note"` string, which zipsque
   "phrases": {
     "nextField": ["next field"],
     "previousField": ["previous field", "prev field", "last field"],
-    "escape": ["escape", "press escape", "cancel"],
-    "unfocus": ["unfocus", "defocus", "blur"],
-    "showNumbers": ["show numbers", "numbers", "show hints", "hints"],
-    "hideNumbers": ["hide numbers", "hide hints", "close numbers", "no numbers"],
+    "escape": ["escape", "escaped", "press escape", "escape key", "cancel", "canceled", "cancelled"],
+    "unfocus": ["unfocus", "unfocused", "un focus", "on focus", "defocus", "defocused", "de focus", "blur"],
+    "showNumbers": ["show numbers", "show number", "show the numbers", "numbers", "show hints", "hints"],
+    "hideNumbers": ["hide numbers", "hide number", "hide the numbers", "hide hints", "close numbers", "no numbers"],
     "about": ["about zipsqueal", "about zip squeal", "about zipsquil"]
   },
   "bareAppNames": true,
@@ -53,7 +53,7 @@ JSON has no comments, so every object can carry a `"note"` string, which zipsque
 |---|---|
 | `hotkeys` | `command`: hold to say a command. `dictation`: hold to type what you say. Each is modifiers plus one key (`option+space`, `cmd+shift+f5`), and they must differ. Changing them re-registers the keys. If the new keys can't be registered, the old ones stay and the readout says why. `--hotkey` / `--dictation-hotkey` on the command line override the file for one run. |
 | `verbs` | The words that start a command. `switch to <app>`, `window <title>`, `click <label>`, `pick <number>`, `type <text>`. A list here **replaces** the default for that verb, so include everything you want to keep. |
-| `phrases` | Whole phrases for fixed commands, matched exactly. A list here replaces the default. Phrases are checked before verbs: `focus` (a switch verb) never swallows `unfocus`, and `number` (pick) never swallows `numbers`. |
+| `phrases` | Whole phrases for fixed commands, matched exactly. A list here replaces the default. Phrases are checked before verbs: `focus` (a switch verb) never swallows `unfocus` or `unfocused`, and `number` (pick) never swallows `numbers`. The defaults include whisper's usual mishearings of short commands ("unfocused", "escaped", "show number"); add your own the same way. |
 | `bareAppNames` | `true`: saying a running app's name on its own ("Signal") switches to it. |
 | `apps` | Spoken names for apps. `name` is the app's name as macOS shows it ("Brave Browser", "cmux"). An alias works after a switch verb ("go to seamux") and, when `bareAppNames` is on and the app is running, on its own. |
 | `commands` | Your own commands. `say` lists the phrases, matched exactly (case and punctuation don't matter). Each command does **one** of two things. `keys` sends a key combination (`cmd+t`, `escape`, `cmd+shift+]`) to the app in front. `action` runs a built-in: `"escape"`, `"unfocus"`, `"nextField"`, `"previousField"`, `"showNumbers"`, `"hideNumbers"`, or `{ "click" \| "switchTo" \| "window" \| "type": "…" }`. `apps` limits a command to those front apps. Built-in phrases win over commands, and commands win over verbs. |

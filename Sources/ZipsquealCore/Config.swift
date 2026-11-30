@@ -65,6 +65,32 @@ public struct Config: Sendable {
 
     public static let confirmSeconds = 5.0
 
+    /// Phrase lists earlier releases wrote out in full in the default config
+    /// file. A file that still has one of these unchanged gets the current
+    /// default instead, so new built-in phrases reach existing users.
+    /// Every built-in phrase entry that existed before #21. Entries added
+    /// since (here, or by any later release: new `Phrase` cases included)
+    /// are not in this table, so they give way to the user's own bindings
+    /// instead of breaking a file that used to load. When adding built-in
+    /// phrases, don't add them here.
+    public static let builtInBefore21: [Phrase: Set<[String]>] = [
+        .nextField: [["next", "field"]],
+        .previousField: [["previous", "field"], ["prev", "field"], ["last", "field"]],
+        .escape: [["escape"], ["press", "escape"], ["cancel"]],
+        .unfocus: [["unfocus"], ["defocus"], ["blur"]],
+        .showNumbers: [["show", "numbers"], ["numbers"], ["show", "hints"], ["hints"]],
+        .hideNumbers: [["hide", "numbers"], ["hide", "hints"], ["close", "numbers"], ["no", "numbers"]],
+        .about: [["about", "zipsqueal"], ["about", "zip", "squeal"], ["about", "zipsquil"]],
+    ]
+
+    public static let shippedDefaultPhrases: [Phrase: [[[String]]]] = [
+        // 0.1.0 (#13 config file .. #20)
+        .escape: [[["escape"], ["press", "escape"], ["cancel"]]],
+        .unfocus: [[["unfocus"], ["defocus"], ["blur"]]],
+        .showNumbers: [[["show", "numbers"], ["numbers"], ["show", "hints"], ["hints"]]],
+        .hideNumbers: [[["hide", "numbers"], ["hide", "hints"], ["close", "numbers"], ["no", "numbers"]]],
+    ]
+
     /// The built-in behaviour.
     public static let defaults = Config(
         commandHotkey: .default,
@@ -79,10 +105,16 @@ public struct Config: Sendable {
         phrases: [
             .nextField: [["next", "field"]],
             .previousField: [["previous", "field"], ["prev", "field"], ["last", "field"]],
-            .escape: [["escape"], ["press", "escape"], ["cancel"]],
-            .unfocus: [["unfocus"], ["defocus"], ["blur"]],
-            .showNumbers: [["show", "numbers"], ["numbers"], ["show", "hints"], ["hints"]],
-            .hideNumbers: [["hide", "numbers"], ["hide", "hints"], ["close", "numbers"], ["no", "numbers"]],
+            // Whisper's usual mishearings of short commands are listed too
+            // (#21: owner run, "unfocus" came back as "unfocused").
+            .escape: [["escape"], ["escaped"], ["press", "escape"], ["escape", "key"],
+                      ["cancel"], ["canceled"], ["cancelled"]],
+            .unfocus: [["unfocus"], ["unfocused"], ["un", "focus"], ["on", "focus"],
+                       ["defocus"], ["defocused"], ["de", "focus"], ["blur"]],
+            .showNumbers: [["show", "numbers"], ["show", "number"], ["show", "the", "numbers"], ["numbers"],
+                           ["show", "hints"], ["hints"]],
+            .hideNumbers: [["hide", "numbers"], ["hide", "number"], ["hide", "the", "numbers"], ["hide", "hints"],
+                           ["close", "numbers"], ["no", "numbers"]],
             .about: [["about", "zipsqueal"], ["about", "zip", "squeal"], ["about", "zipsquil"]],
         ],
         bareAppNames: true,
@@ -158,23 +190,12 @@ public enum ConfigLoader {
     /// The file written by `zipsqueal config init`: every default, spelled
     /// out, so an agent sees what can be changed.
     public static func defaultFileText() -> String {
-        func phraseList(_ p: [[String]]) -> String {
-            "[" + p.map { "\"\($0.joined(separator: " "))\"" }.joined(separator: ", ") + "]"
-        }
         let d = Config.defaults
-        let verbs = Config.Verb.allCases.map { "    \"\($0.rawValue)\": \(phraseList(d.verbs[$0]!))" }.joined(separator: ",\n")
-        let phrases = Config.Phrase.allCases.map { "    \"\($0.rawValue)\": \(phraseList(d.phrases[$0]!))" }.joined(separator: ",\n")
         return """
         {
           "version": 1,
-          "note": "zipsqueal config. Every section is optional; delete one to get the built-in default. Docs: docs/CONFIG.md. Check edits with: zipsqueal config check",
+          "note": "zipsqueal config. Every section is optional; a missing one uses the built-in default, which updates with zipsqueal. verbs and phrases are left out on purpose: add a section only to change it (copy the defaults from docs/CONFIG.md). Check edits with: zipsqueal config check",
           "hotkeys": { "command": "\(d.commandHotkey)", "dictation": "\(d.dictationHotkey)" },
-          "verbs": {
-        \(verbs)
-          },
-          "phrases": {
-        \(phrases)
-          },
           "bareAppNames": true,
           "apps": [
             { "name": "cmux", "aliases": ["seamux", "see mux"], "note": "example: spoken names for an app" }
@@ -198,6 +219,8 @@ private struct Validator {
     /// Verb lists the file sets (the rest are built-in defaults). Only verbs
     /// the user added are checked for phrase clashes.
     var userVerbs: Set<Config.Verb> = []
+    /// Phrase lists the file sets (not counting unchanged shipped defaults).
+    var userPhrases: Set<Config.Phrase> = []
 
     mutating func issue(_ path: String, _ message: String) {
         issues.append(ConfigIssue(path: path, message: message, position: loc.position(of: path)))
@@ -275,7 +298,14 @@ private struct Validator {
                 checkKeys(p, Set(Config.Phrase.allCases.map(\.rawValue)), "phrases")
                 for ph in Config.Phrase.allCases {
                     guard p[ph.rawValue] != nil else { continue }
-                    if let list = phraseList(p[ph.rawValue], "phrases.\(ph.rawValue)") { c.phrases[ph] = list }
+                    if let list = phraseList(p[ph.rawValue], "phrases.\(ph.rawValue)") {
+                        // A list that is exactly an earlier release's default
+                        // was written by `config init`, not chosen: keep it
+                        // tracking the current default (#21).
+                        if Config.shippedDefaultPhrases[ph]?.contains(list) == true { continue }
+                        c.phrases[ph] = list
+                        userPhrases.insert(ph)
+                    }
                 }
             } else { issue("phrases", "must be an object") }
         }
@@ -323,6 +353,7 @@ private struct Validator {
             } else { issue("vocabulary", "must be a list of words") }
         }
 
+        yieldDefaultPhrases(&c)
         checkCollisions(c)
         return c
     }
@@ -398,6 +429,38 @@ private struct Validator {
 
     /// A spoken phrase must mean one thing, and a verb must not swallow a
     /// fixed phrase or macro (e.g. a verb "show" would eat "show numbers").
+    /// Built-in phrase lists grow between releases (#21 added "unfocused").
+    /// A *newly added* built-in entry must never break a file that worked
+    /// before, so in lists the file didn't set, drop new entries the user's
+    /// own bindings already claim: a macro's phrase, a phrase list they set,
+    /// a configured app name or alias (with bare app names on), or a phrase
+    /// starting with a verb they added. Entries that were already
+    /// built in keep the usual collision checks (a verb "show" is still
+    /// rejected for swallowing "show numbers").
+    mutating func yieldDefaultPhrases(_ c: inout Config) {
+        var claimed = Set<[String]>()
+        for m in c.commands { claimed.formUnion(m.say) }
+        for ph in userPhrases { claimed.formUnion(c.phrases[ph] ?? []) }
+        // With bare app names on, a configured app name or alias on its own
+        // switches apps; a new built-in phrase must not take that over.
+        if c.bareAppNames {
+            for a in c.apps {
+                claimed.formUnion(a.aliases)
+                claimed.insert(Normalize.words(a.name))
+            }
+        }
+        let addedVerbs = Config.Verb.allCases.filter(userVerbs.contains).flatMap { v in
+            (c.verbs[v] ?? []).filter { Config.defaults.verbs[v]?.contains($0) != true }
+        }
+        for ph in Config.Phrase.allCases where !userPhrases.contains(ph) {
+            let older = Config.builtInBefore21[ph] ?? [] // a phrase added later has no older entries: all of it yields
+            c.phrases[ph] = (c.phrases[ph] ?? []).filter { words in
+                older.contains(words)
+                    || (!claimed.contains(words) && !addedVerbs.contains { words.count > $0.count && words.starts(with: $0) })
+            }
+        }
+    }
+
     mutating func checkCollisions(_ c: Config) {
         var owner: [[String]: String] = [:]
         func claim(_ words: [String], _ who: String, _ path: String) {
