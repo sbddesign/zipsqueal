@@ -307,3 +307,6 @@ pre { background: var(--graphite); color: var(--body-on-dark); border-radius: 12
 .hist.copied .toast { opacity: 1; }
 .toolbar { flex-wrap: wrap; align-content: center; row-gap: 14px; }
 .readout [hidden] { display: none; }
+
+/* Touch screens play the example nearest the middle, so one column keeps every example reachable by scrolling. */
+@media (hover: none), (pointer: coarse) { .vgrid { grid-template-columns: minmax(0, 560px); justify-content: center; } }

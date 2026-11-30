@@ -9,10 +9,10 @@
   // and runs build() (which sets the start state and returns the steps).
   function Timeline(root, build, opts) {
     opts = opts || {};
-    var snapshot = root.innerHTML, steps, i, timer, left, startedAt;
+    var snapshot = root.innerHTML, rootClass = root.className, steps, i, timer, left, startedAt;
     var state = 'idle'; // idle | running | paused | done
     var self = this;
-    function load() { clearTimeout(timer); root.innerHTML = snapshot; steps = build(root); i = 0; }
+    function load() { clearTimeout(timer); root.className = rootClass; root.innerHTML = snapshot; steps = build(root); i = 0; }
     this.reset = function () { load(); state = 'idle'; };
     this.start = function () {
       load(); state = 'running';
@@ -194,7 +194,8 @@
     active = c;
     if (c) { c.el.classList.add('live'); c.tl.start(); }
   }
-  var canHover = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+  // Same query as the CSS that puts touch screens in one column.
+  var canHover = !window.matchMedia('(hover: none), (pointer: coarse)').matches;
   cards.forEach(function (c) {
     c.el.addEventListener('mouseenter', function () { if (canHover) activate(c); });
     c.el.addEventListener('mouseleave', function () { if (canHover && active === c && document.activeElement !== c.el) activate(null); });
