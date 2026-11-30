@@ -52,22 +52,46 @@ if [ "$install" = 1 ]; then
   fi
   mkdir -p "$dest"
   step "install to $dest"
-  rm -rf "$dest/Zipsqueal.app.new"
-  # ditto keeps the code signature intact; swap in place only once copied.
-  ditto "$app" "$dest/Zipsqueal.app.new"
-  rm -rf "$dest/Zipsqueal.app"
-  mv "$dest/Zipsqueal.app.new" "$dest/Zipsqueal.app"
+  # Copy into a unique staging folder next to the target (same volume), so
+  # concurrent runs never share it, then put it in place in one step: a
+  # rename when there is no app yet, an atomic swap (renamex_np
+  # RENAME_SWAP) when there is. The old app stays whole until the swap.
+  stage="$(mktemp -d "$dest/.Zipsqueal-install.XXXXXX")"
+  trap 'rm -rf "$stage"' EXIT
+  ditto "$app" "$stage/Zipsqueal.app"
+  if [ -e "$dest/Zipsqueal.app" ]; then
+    /usr/bin/python3 -I - "$stage/Zipsqueal.app" "$dest/Zipsqueal.app" <<'PY'
+import ctypes, os, sys
+libc = ctypes.CDLL(None, use_errno=True)
+if libc.renamex_np(os.fsencode(sys.argv[1]), os.fsencode(sys.argv[2]), 0x2) != 0:  # RENAME_SWAP
+    e = ctypes.get_errno()
+    sys.exit("install: couldn't swap in the new app: " + os.strerror(e))
+PY
+    # The old app is now at the staging path; the trap removes it.
+  else
+    mv "$stage/Zipsqueal.app" "$dest/Zipsqueal.app"
+  fi
+  rm -rf "$stage"; trap - EXIT
   app="$dest/Zipsqueal.app"
   echo "installed $app"
 fi
 
 if [ "$restart" = 1 ]; then
   step "restart"
-  if pgrep -x zipsqueal >/dev/null; then
+  # Only the menu bar app: instances registered with LaunchServices under
+  # its bundle id. CLI runs of the same binary (vad-calibrate, transcribe)
+  # aren't registered there, so they are never touched.
+  pids() { for a in $(lsappinfo find bundleid=me.delor.zipsqueal); do lsappinfo info -only pid "$a" | sed -n 's/^"pid"=//p'; done; }
+  waitgone() { i=0; while [ -n "$(pids)" ] && [ "$i" -lt "$1" ]; do sleep 0.1; i=$((i + 1)); done; [ -z "$(pids)" ]; }
+  if [ -n "$(pids)" ]; then
     osascript -e 'quit app id "me.delor.zipsqueal"' >/dev/null 2>&1 || true
-    i=0
-    while pgrep -x zipsqueal >/dev/null && [ "$i" -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
-    if pgrep -x zipsqueal >/dev/null; then pkill -x zipsqueal || true; sleep 0.5; fi
+    if ! waitgone 30; then
+      for p in $(pids); do kill "$p" 2>/dev/null || true; done
+      if ! waitgone 30; then
+        echo "Zipsqueal (pid $(pids | tr '\n' ' ')) didn't quit; not opening the new build. Quit it and run: open \"$app\"" >&2
+        exit 1
+      fi
+    fi
     echo "quit the running Zipsqueal"
   fi
   open "$app"
