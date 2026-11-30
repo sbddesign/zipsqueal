@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>zipsqueal: local voice control for macOS</title>
-<meta name="description" content="Hold a key, say a command, let go. zipsqueal drives your Mac by voice and types what you dictate. Transcription runs on your Mac with whisper.cpp; the app has no network code. Open source, MIT.">
+<meta name="description" content="Say it, and your Mac does it. zipsqueal is voice control and dictation for macOS that runs entirely on your Mac. Open source, MIT.">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
-<script src="demo.js" defer></script>
+<script src="story.js" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -20,8 +20,7 @@
       <span>zipsqueal</span>
     </a>
     <nav aria-label="Site">
-      <a href="#commands">Commands</a>
-      <a href="#private">Private</a>
+      <a href="#say">Commands</a>
       <a href="#install">Install</a>
       <a href="https://github.com/sbddesign/zipsqueal">GitHub</a>
     </nav>
@@ -29,119 +28,191 @@
 </header>
 
 <main id="main">
-  <section class="hero">
-    <div class="wrap hero-in">
-      <div class="hero-copy">
-        <h1>Voice control for your Mac that never leaves it.</h1>
-        <p class="lede">Hold a key, say a command, let go. zipsqueal clicks, switches apps, moves focus and types what you dictate. whisper.cpp transcribes on your Mac, and the app contains no network code.</p>
-        <div class="cta">
-          <a class="btn primary" href="#install">Build it from source</a>
-          <a class="btn" href="https://github.com/sbddesign/zipsqueal">View on GitHub</a>
+
+<!-- HERO: one person, one laptop, three apps, no hands. -->
+<section class="hero">
+  <div class="wrap">
+    <h1>Say it. Your Mac does it.</h1>
+    <p class="lede">Voice control and dictation that never leave your Mac.</p>
+  </div>
+
+  <figure class="stage" id="story" aria-labelledby="story-cap">
+    <div class="voice" aria-hidden="true">
+      <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+    </div>
+
+    <div class="laptop">
+      <div class="lid">
+        <div class="screen" aria-hidden="true">
+          <div class="menubar">
+            <b>●</b><span class="mb-app">Signal</span>
+            <span class="mb-right"><img src="assets/menubar.svg" width="12" height="12" alt="">Mon 11:13</span>
+          </div>
+
+          <!-- Signal lookalike -->
+          <div class="win w-signal front" data-win="signal">
+            <div class="tb"><i></i><i></i><i></i><span>Signal</span></div>
+            <div class="body chat">
+              <ul class="side">
+                <li class="on"><em>S</em>Sam</li><li><em>R</em>Rae</li><li><em>B</em>BitLab</li>
+              </ul>
+              <div class="thread">
+                <p class="msg in">Lunch at 1?</p>
+                <p class="msg out">Yes, see you there</p>
+                <p class="msg in new" data-reveal="sig-new">New zipsqueal build is up. Did you try it?</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Hermes lookalike -->
+          <div class="win w-hermes" data-win="hermes">
+            <div class="tb"><i></i><i></i><i></i><span>Hermes</span></div>
+            <div class="body agent">
+              <div class="thread">
+                <p class="msg agent-msg">Morning. Anything on your mind?</p>
+                <p class="msg out" data-reveal="her-sent">Sam says the new build is out. What changed?</p>
+                <p class="msg agent-msg" data-reveal="her-reply">A new look for Settings, History and the readout. The notes are in your vault.</p>
+              </div>
+              <div class="compose"><span class="field" data-type="her-field"></span><span class="send" data-press="her-send">Send</span></div>
+            </div>
+          </div>
+
+          <!-- Obsidian lookalike -->
+          <div class="win w-obsidian" data-win="obsidian">
+            <div class="tb"><i></i><i></i><i></i><span>Obsidian</span></div>
+            <div class="body notes">
+              <ul class="tree">
+                <li>Daily notes</li><li>Ideas</li><li class="rn" data-press="obs-link">Release notes</li><li>Reading</li>
+              </ul>
+              <div class="note">
+                <div class="page" data-page="ideas"><h4>Ideas</h4><p class="ln"></p><p class="ln s"></p><p class="ln"></p></div>
+                <div class="page" data-page="release" hidden>
+                  <h4>zipsqueal 0.4</h4>
+                  <p>New look for Settings, History and the readout.</p>
+                  <p>Voice detector drops typing and fan noise.</p>
+                  <p>“next” works on GitHub and Buzz.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- zipsqueal readout -->
+          <div class="readout" data-state="idle">
+            <p class="cap"><i class="mark"></i><span class="word">ZIPSQUEAL</span><span class="where"></span></p>
+            <p class="line you"><b class="tag">YOU</b><span class="said">Ready</span></p>
+            <p class="line zsq"><b>ZSQ</b><span class="did">hold ⌥ Space to talk</span></p>
+          </div>
         </div>
-        <p class="fine">macOS 14 or later · English · Open source, MIT</p>
       </div>
-
-      <div class="hero-art">
-        <img class="course" src="assets/course-mark.svg" width="420" height="420" alt="The zipsqueal mark: a speech bubble with its Z drawn as a course from a start triangle through two checkpoints to a finish ring.">
-        <ol class="demo" aria-label="Example session: four spoken commands and what zipsqueal did">
-          <li class="card" data-state="done">
-            <p class="cap"><i class="mark"></i>DONE <span>Brave · 0.21 s</span></p>
-            <p class="line you"><b>YOU</b><span>Select issues.</span></p>
-            <p class="line zsq"><b>ZSQ</b><span>focused the “Issues” tab</span></p>
-          </li>
-          <li class="card" data-state="done">
-            <p class="cap"><i class="mark"></i>DONE <span>Brave · 0.18 s</span></p>
-            <p class="line you"><b>YOU</b><span>Next two.</span></p>
-            <p class="line zsq"><b>ZSQ</b><span>moved focus 2 of 2</span></p>
-          </li>
-          <li class="card" data-state="done">
-            <p class="cap"><i class="mark"></i>DONE <span>Brave · 0.16 s</span></p>
-            <p class="line you"><b>YOU</b><span>Activate.</span></p>
-            <p class="line zsq"><b>ZSQ</b><span>pressed “New issue”</span></p>
-          </li>
-          <li class="card" data-state="refused">
-            <p class="cap"><i class="mark"></i>NOTHING DONE <span>Brave</span></p>
-            <p class="line"><span class="plain">No speech heard</span></p>
-            <p class="line zsq"><b></b><span>voice 0.04 · threshold 0.5</span></p>
-          </li>
-        </ol>
-        <p class="caption">Example session, set in the app’s own readout style.</p>
-      </div>
+      <div class="base"></div>
     </div>
-  </section>
 
-  <section class="how wrap" aria-labelledby="how-h">
-    <h2 id="how-h">Two keys. That’s the whole interface.</h2>
-    <div class="keys">
-      <div class="key">
-        <p class="combo"><kbd>⌥</kbd><kbd>Space</kbd></p>
-        <h3>Commands</h3>
-        <p>Hold it, say what to do, let go. zipsqueal acts on the app that was in front when you pressed the key. Speech that isn’t a command does nothing, and is never typed.</p>
-      </div>
-      <div class="key">
-        <p class="combo"><kbd>⌃</kbd><kbd>⌥</kbd><kbd>D</kbd></p>
-        <h3>Dictation</h3>
-        <p>Hold it and talk. What you say is typed into the field that had focus when you pressed. If it lands nowhere, it waits for you in History.</p>
-      </div>
-      <div class="key">
-        <p class="combo"><span class="readout-mini"><i class="mark"></i>LISTENING</span></p>
-        <h3>A readout, not a window</h3>
-        <p>A small card in the top right says what it heard and what it did, then gets out of the way. It never takes focus from the app you’re driving.</p>
-      </div>
+    <figcaption id="story-cap">
+      <span class="sr">An animated example: a message arrives in Signal. Spoken: “Hermes.” zipsqueal switches to Hermes. Dictated: “Sam says the new build is out. What changed?” Spoken: “Click send.” The reply mentions release notes. Spoken: “Open Obsidian.”, then “Click release notes.” The note opens.</span>
+      <button class="ctl" type="button" data-ctl="story" aria-controls="story">Pause</button>
+    </figcaption>
+  </figure>
+</section>
+
+<!-- SAY WHAT YOU'D CLICK: one vignette per command family -->
+<section id="say" class="say">
+  <div class="wrap">
+    <h2>Say what you’d click.</h2>
+    <p class="sub">Names are matched loosely against what’s on screen. Every phrase below is one you can say.</p>
+
+    <div class="vgrid">
+      <article class="vig" data-vig="focus" aria-label="Moving focus: next, previous, next three">
+        <div class="ui buttons">
+          <span>Code</span><span>Issues</span><span>Pull requests</span><span>Actions</span><span>Wiki</span><span>Settings</span>
+        </div>
+        <p class="says"><q>next</q><q>previous</q><q>next three</q></p>
+        <h3>Move focus</h3>
+        <button class="ctl" type="button">Replay</button>
+      </article>
+
+      <article class="vig" data-vig="click" aria-label="Clicking by name: click send">
+        <div class="ui composer">
+          <span class="field">on my way</span><span class="btn-ui" data-press>Send</span>
+        </div>
+        <p class="says"><q>click send</q></p>
+        <h3>Click anything by its name</h3>
+        <button class="ctl" type="button">Replay</button>
+      </article>
+
+      <article class="vig" data-vig="numbers" aria-label="Numbers: show numbers, then pick four">
+        <div class="ui toolbar">
+          <span>Bold<b>1</b></span><span>Italic<b>2</b></span><span>Link<b>3</b></span><span>Image<b>4</b></span><span>List<b>5</b></span>
+        </div>
+        <p class="says"><q>show numbers</q><q>pick four</q></p>
+        <h3>No label? Use a number</h3>
+        <button class="ctl" type="button">Replay</button>
+      </article>
+
+      <article class="vig" data-vig="select" aria-label="Select, then activate: select inbox, activate">
+        <div class="ui list">
+          <span>Today</span><span>Inbox</span><span>Archive</span><span>Trash</span>
+        </div>
+        <p class="says"><q>select inbox</q><q>activate</q></p>
+        <h3>Select first, press later</h3>
+        <button class="ctl" type="button">Replay</button>
+      </article>
+
+      <article class="vig" data-vig="fields" aria-label="Fields: next field, unfocus">
+        <div class="ui form">
+          <label>Name<span class="input"></span></label><label>Email<span class="input"></span></label>
+        </div>
+        <p class="says"><q>next field</q><q>unfocus</q></p>
+        <h3>In and out of text boxes</h3>
+        <button class="ctl" type="button">Replay</button>
+      </article>
+
+      <article class="vig" data-vig="dictate" aria-label="Dictation: what you say is typed">
+        <div class="ui note-ui"><span class="typed"></span></div>
+        <p class="says"><q class="dict">grab coffee filters</q></p>
+        <h3>Hold the other key to dictate</h3>
+        <button class="ctl" type="button">Replay</button>
+      </article>
     </div>
-    <p class="note">Either key can be hold-to-talk or press-to-start, and both can be changed in Settings.</p>
-  </section>
+  </div>
+</section>
 
-  <section id="commands" class="commands" aria-labelledby="cmd-h">
-    <div class="wrap">
-      <h2 id="cmd-h">Say what you’d click.</h2>
-      <p class="sub">Names are matched loosely against what’s on screen right now: running apps, window titles, and the labels in the front window.</p>
-      <table class="vocab">
-        <caption class="sr">Commands zipsqueal understands</caption>
-        <thead><tr><th scope="col">You say</th><th scope="col">zipsqueal does</th></tr></thead>
-        <tbody>
-          <tr><td><code>Signal</code> · <code>switch to Obsidian</code></td><td>brings that running app to the front</td></tr>
-          <tr><td><code>click send</code> · <code>press cancel</code></td><td>presses the best-matching button, link, tab or menu item</td></tr>
-          <tr><td><code>select issues</code></td><td>puts focus on it without pressing it</td></tr>
-          <tr><td><code>next</code> · <code>previous</code> · <code>next 3</code></td><td>moves focus like the keyboard would</td></tr>
-          <tr><td><code>activate</code></td><td>presses whatever has focus</td></tr>
-          <tr><td><code>show numbers</code> then <code>pick 12</code></td><td>numbers every button and field in the window, then presses one</td></tr>
-          <tr><td><code>next field</code> · <code>unfocus</code></td><td>moves between text inputs, or out of one</td></tr>
-          <tr><td><code>window notes</code></td><td>raises one of the front app’s windows</td></tr>
-          <tr><td><code>type hello world</code></td><td>types the text</td></tr>
-          <tr><td><code>history</code> · <code>copy last</code></td><td>opens your recent transcripts, or copies the last one</td></tr>
-          <tr><td><code>escape</code></td><td>sends Esc to the front app</td></tr>
-        </tbody>
-      </table>
-      <p class="sub">Phrases, app nicknames and your own shortcuts live in one config file that your editor, or your AI agent, can maintain. <code>zipsqueal config check</code> points at the exact line of any mistake.</p>
-    </div>
-  </section>
+<!-- PRIVATE: short -->
+<section class="private wrap" aria-labelledby="priv-h">
+  <h2 id="priv-h">Nothing leaves your Mac.</h2>
+  <ul class="proof">
+    <li><b>No network code.</b> A test and a script check the source and the built app for it.</li>
+    <li><b>Transcribed locally</b> by whisper.cpp, after a local voice detector filters out noise.</li>
+    <li><b>Mic on only while you talk:</b> while the key is held, or until you stop a recording.</li>
+  </ul>
+</section>
 
-  <section id="private" class="private wrap" aria-labelledby="priv-h">
-    <h2 id="priv-h">Private because it can’t phone home.</h2>
-    <ul class="proof">
-      <li><h3>No network code</h3><p>A test scans every Swift source for networking APIs, and <code>scripts/check-no-network.sh</code> checks the built app and the whisper framework for networking symbols.</p></li>
-      <li><h3>Transcribed on this Mac</h3><p>whisper.cpp runs locally with a model you download once. A voice detector, also local, drops typing, breathing and fan noise before whisper ever sees it.</p></li>
-      <li><h3>Mic only while you hold the key</h3><p>The microphone runs while one of the two keys is held, or until you stop a press-to-start recording.</p></li>
-      <li><h3>Your history stays put</h3><p>Recent transcripts are kept on this Mac in a file only you can read. Set the limit to zero and that file is deleted; the local action log then keeps only what happened, not what you said. Older log lines aren’t rewritten: <a href="https://github.com/sbddesign/zipsqueal#history">how to remove them</a>.</p></li>
-    </ul>
-    <p class="note">Building is the only time the network is used: Swift downloads a pinned whisper.cpp release, and a script fetches the models. Every download is checked against a pinned sha256.</p>
-  </section>
-
-  <section id="install" class="install" aria-labelledby="inst-h">
-    <div class="wrap">
-      <h2 id="inst-h">Build it from source.</h2>
-      <p class="sub">There’s no packaged download yet. You need macOS 14 or later and Xcode 16 or its command line tools.</p>
+<!-- CLOSE: the course mark draws itself -->
+<section id="install" class="close" aria-labelledby="inst-h">
+  <div class="wrap close-in">
+    <svg class="course" viewBox="100 100 824 824" width="240" height="240" role="img" aria-label="The zipsqueal mark: a speech bubble whose Z is a course from a start triangle through two checkpoints to a finish ring.">
+      <defs><linearGradient id="cbg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4b6bff"/><stop offset="1" stop-color="#8a3dff"/></linearGradient></defs>
+      <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#cbg)"/>
+      <path d="M300 250 H724 a96 96 0 0 1 96 96 V630 a96 96 0 0 1 -96 96 H480 L340 830 L370 726 H300 a96 96 0 0 1 -96 -96 V346 a96 96 0 0 1 96 -96 Z" fill="#fbfaff"/>
+      <polyline class="leg" pathLength="1" points="395,372 629,372 395,604 629,604" fill="none" stroke="#7a22d6" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
+      <path class="ctrl c0" d="M395 312 L452 410 L338 410 Z" fill="#fbfaff" stroke="#7a22d6" stroke-width="22" stroke-linejoin="round"/>
+      <circle class="ctrl c1" cx="629" cy="372" r="46" fill="#fbfaff" stroke="#7a22d6" stroke-width="22"/>
+      <circle class="ctrl c2" cx="395" cy="604" r="46" fill="#fbfaff" stroke="#7a22d6" stroke-width="22"/>
+      <g class="ctrl c3"><circle cx="629" cy="604" r="58" fill="#fbfaff" stroke="#7a22d6" stroke-width="20"/><circle cx="629" cy="604" r="28" fill="none" stroke="#7a22d6" stroke-width="18"/></g>
+    </svg>
+    <div>
+      <h2 id="inst-h">From what you say to what happens.</h2>
+      <p class="sub">There’s no download yet. Build it from source on macOS 14 or later.</p>
 <pre><code>git clone https://github.com/sbddesign/zipsqueal
 cd zipsqueal
-scripts/signing-identity.sh      # once: keeps permission grants across rebuilds
-scripts/fetch-model.sh           # 148 MB speech model
-scripts/fetch-model.sh silero    # 885 KB voice detector
-scripts/bundle.sh                # builds build/Zipsqueal.app
+scripts/signing-identity.sh
+scripts/fetch-model.sh
+scripts/fetch-model.sh silero
+scripts/bundle.sh
 open build/Zipsqueal.app</code></pre>
-      <p class="sub">On first launch macOS asks for Accessibility and Microphone. Grant both, then look for the speech bubble with a Z in your menu bar.</p>
+      <p class="sub">Grant Accessibility and Microphone when asked. Details in the <a href="https://github.com/sbddesign/zipsqueal#build">README</a>.</p>
     </div>
-  </section>
+  </div>
+</section>
 </main>
 
 <footer class="foot">
