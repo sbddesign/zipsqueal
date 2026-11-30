@@ -124,10 +124,12 @@ public struct HotkeyBindings: Equatable, Sendable {
         case deferred(Pair)
     }
 
-    public private(set) var registered: Pair
+    /// What is registered with Carbon right now; nil when nothing is (a new
+    /// pair and the rollback both failed), so any valid pair is worth trying.
+    public private(set) var registered: Pair?
     public private(set) var pending: Pair?
 
-    public init(registered: Pair) { self.registered = registered }
+    public init(registered: Pair?) { self.registered = registered }
 
     /// A config reload asked for `desired`.
     public mutating func reload(desired: Pair, keyHeld: Bool) -> Step {
@@ -146,7 +148,7 @@ public struct HotkeyBindings: Equatable, Sendable {
         return p
     }
 
-    /// Record what is actually registered after an apply (the new pair, or
-    /// the old one after a rollback).
-    public mutating func didRegister(_ pair: Pair) { registered = pair }
+    /// Record what is actually registered after an apply: the new pair, the
+    /// old one after a rollback, or nil when neither could be registered.
+    public mutating func didRegister(_ pair: Pair?) { registered = pair }
 }

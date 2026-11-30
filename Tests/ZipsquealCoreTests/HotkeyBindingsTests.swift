@@ -45,4 +45,25 @@ final class HotkeyBindingsTests: XCTestCase {
         XCTAssertEqual(b.reload(desired: A, keyHeld: false), .keep)
         XCTAssertNil(b.released())
     }
+
+    func testAfterAFailedRollbackAnyValidSaveRetries() {
+        // #14: new pair B and the rollback to A both failed; nothing is registered.
+        var b = HotkeyBindings(registered: A)
+        XCTAssertEqual(b.reload(desired: B, keyHeld: false), .apply(B))
+        b.didRegister(nil)
+        XCTAssertNil(b.registered)
+        // Saving A again (what was registered before) must try to register it.
+        XCTAssertEqual(b.reload(desired: A, keyHeld: false), .apply(A))
+        XCTAssertEqual(b.reload(desired: B, keyHeld: false), .apply(B))
+        // And while a key is held (it can't be ours, but the rule is the same), it's deferred.
+        XCTAssertEqual(b.reload(desired: A, keyHeld: true), .deferred(A))
+        XCTAssertEqual(b.released(), A)
+    }
+
+    func testStartingWithNothingRegistered() {
+        var b = HotkeyBindings(registered: nil)
+        XCTAssertEqual(b.reload(desired: A, keyHeld: false), .apply(A))
+        b.didRegister(A)
+        XCTAssertEqual(b.reload(desired: A, keyHeld: false), .keep)
+    }
 }

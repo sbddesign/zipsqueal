@@ -100,9 +100,12 @@ final class AppController: NSObject, NSApplicationDelegate {
         do {
             hotkeys = try makeHotkeys(hotkeySpec, dictationSpec)
         } catch {
+            // Keep starting up: with the config watch running, saving a
+            // working pair registers it without a relaunch (#14).
+            bindings.didRegister(nil)
             setStatus("Hotkey: \(error)")
             panel.show("zipsqueal: \(error)", state: .error)
-            return
+            startupConfigError = startupConfigError ?? "hotkeys failed: \(error); set working ones in the config file"
         }
 
         if let e = startupConfigError {
@@ -340,11 +343,15 @@ final class AppController: NSObject, NSApplicationDelegate {
         } catch let newError {
             do {
                 hotkeys = try makeHotkeys(old.0, old.1)
+                bindings.didRegister(.init(command: old.0, dictation: old.1))
                 return "new hotkeys failed (\(newError)); kept \(old.0) / \(old.1)"
             } catch let oldError {
                 hotkeys = []
-                setStatus("No hotkeys registered: relaunch zipsqueal")
-                return "new hotkeys failed (\(newError)) and restoring \(old.0) / \(old.1) failed too (\(oldError)): NO hotkeys are registered, relaunch zipsqueal"
+                // Nothing is registered now, so the next valid save (even of
+                // the old pair) tries again (#14).
+                bindings.didRegister(nil)
+                setStatus("No hotkeys registered: fix the config's hotkeys or relaunch zipsqueal")
+                return "new hotkeys failed (\(newError)) and restoring \(old.0) / \(old.1) failed too (\(oldError)): NO hotkeys are registered; save a working pair in the config or relaunch zipsqueal"
             }
         }
     }
