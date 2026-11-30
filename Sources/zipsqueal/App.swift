@@ -9,9 +9,24 @@ import ZipsquealCore
 final class AppController: NSObject, NSApplicationDelegate {
     enum Mode: String { case command, dictation }
 
-    private let hotkeySpec: HotkeySpec
-    private let dictationSpec: HotkeySpec
+    private var hotkeySpec: HotkeySpec
+    private var dictationSpec: HotkeySpec
+    /// `--hotkey` / `--dictation-hotkey` given on the command line: they win
+    /// over the config file for this run.
+    private let hotkeyOverride: HotkeySpec?
+    private let dictationOverride: HotkeySpec?
     private let usePrompt: Bool
+    /// The user's config (main thread). Each utterance takes a copy to `work`.
+    private var config: Config
+    private let store: ConfigStore
+    /// Set by main before launch when the config file couldn't be used.
+    var startupConfigError: String?
+    /// Bumped on every successful reload; confirmations are bound to it.
+    private var configRevision = 0
+    /// Registered pair, and the one pending from reloads while a key is held.
+    private var bindings: HotkeyBindings
+    /// Say-it-twice for risky macros. `work` only.
+    private var confirmGate = ConfirmGate()
     private var hotkeys: [HotKey] = []
     /// Hint overlay ("show numbers"). `overlay` and `escHotkey` are main
     /// thread; `hints` is what "pick N" acts on and lives on `work`.
@@ -42,9 +57,14 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var axTrusted = false
     private var grantItem: NSMenuItem!
 
-    init(hotkey: HotkeySpec, dictationHotkey: HotkeySpec, usePrompt: Bool) {
-        hotkeySpec = hotkey
-        dictationSpec = dictationHotkey
+    init(config: Config, store: ConfigStore, hotkeyOverride: HotkeySpec?, dictationOverride: HotkeySpec?, usePrompt: Bool) {
+        self.config = config
+        self.store = store
+        self.hotkeyOverride = hotkeyOverride
+        self.dictationOverride = dictationOverride
+        hotkeySpec = hotkeyOverride ?? config.commandHotkey
+        dictationSpec = dictationOverride ?? config.dictationHotkey
+        bindings = HotkeyBindings(registered: .init(command: hotkeySpec, dictation: dictationSpec))
         self.usePrompt = usePrompt
     }
 
@@ -78,17 +98,19 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
 
         do {
-            hotkeys = [
-                try HotKey(hotkeySpec, id: 1, onPress: { [weak self] in self?.pressed(.command) },
-                           onRelease: { [weak self] in self?.released(.command) }),
-                try HotKey(dictationSpec, id: 2, onPress: { [weak self] in self?.pressed(.dictation) },
-                           onRelease: { [weak self] in self?.released(.dictation) }),
-            ]
+            hotkeys = try makeHotkeys(hotkeySpec, dictationSpec)
         } catch {
             setStatus("Hotkey: \(error)")
             panel.show("zipsqueal: \(error)", state: .error)
             return
         }
+
+        if let e = startupConfigError {
+            log.note(e)
+            panel.show(e, state: .error)
+        }
+        // Live reload: edits to the config file apply without a relaunch.
+        store.watch { [weak self] in self?.reloadConfig() }
 
         // Chromium/Electron apps build their full AX tree only when asked,
         // and build it asynchronously, so ask as soon as each one launches or
@@ -123,7 +145,11 @@ final class AppController: NSObject, NSApplicationDelegate {
                 DispatchQueue.main.async {
                     self.transcriber = t
                     if self.axTrusted { self.setStatus("Ready: \(self.hotkeySpec) commands, \(self.dictationSpec) dictation") }
-                    self.panel.show(self.axTrusted ? "zipsqueal ready: hold \(self.hotkeySpec) for commands, \(self.dictationSpec) to dictate" : Readout.accessibilityMissing, state: self.axTrusted ? .info : .error)
+                    if let e = self.startupConfigError {
+                        self.panel.show(e, state: .error) // don't let "ready" hide a broken config
+                    } else {
+                        self.panel.show(self.axTrusted ? "zipsqueal ready: hold \(self.hotkeySpec) for commands, \(self.dictationSpec) to dictate" : Readout.accessibilityMissing, state: self.axTrusted ? .info : .error)
+                    }
                 }
             } catch {
                 DispatchQueue.main.async {
@@ -150,10 +176,48 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Runs on `work`. Hint commands are handled here because they share
-    /// the overlay state; everything else goes to `Actions`.
-    private func runOnWork(_ cmd: Command, _ snap: AXSnapshot, _ r: inout ActionRecord) {
+    /// Runs on `work`. Hint commands and macros are handled here because
+    /// they share state (the overlay, the confirm gate); everything else goes
+    /// to `Actions`.
+    private func runOnWork(_ cmd: Command, _ snap: AXSnapshot, _ cfg: Config, _ rev: Int, _ r: inout ActionRecord) {
+        if case .macro = cmd {} else { confirmGate.reset() } // anything else in between disarms a confirm
         switch cmd {
+        case let .macro(i):
+            guard cfg.commands.indices.contains(i) else {
+                r.result = "failed: macro #\(i) is gone (config reloaded?)"
+                return
+            }
+            let m = cfg.commands[i]
+            r.matched = m.displayName
+            guard let target = snap.app else {
+                confirmGate.reset()
+                r.result = "cancelled: no front app at key press"
+                return
+            }
+            if m.confirm {
+                // Bound to this config revision, this macro and this app: a
+                // reload or an app switch in between means say it twice again.
+                let key = ConfirmGate.Key(revision: rev, macro: m, targetPID: target.processIdentifier)
+                guard confirmGate.confirm(key, now: Double(monotonicMs()) / 1000) else {
+                    r.result = "refused: say “\(m.displayName)” again within \(Int(Config.confirmSeconds)) s to run it"
+                    return
+                }
+            } else {
+                confirmGate.reset() // an unconfirmed macro in between disarms too
+            }
+            switch m.run {
+            case let .keys(combo):
+                // Keys go to the app that was in front at key press, and only
+                // if it still is.
+                guard let app = snap.app, Actions.focusedApp()?.processIdentifier == app.processIdentifier else {
+                    r.result = "cancelled: front app changed since key press; keys not sent"
+                    return
+                }
+                Actions.sendKeys(combo, toPID: app.processIdentifier, &r)
+            case let .action(c):
+                runOnWork(c, snap, cfg, rev, &r)
+                r.method = "macro → \(c.logName)" + (r.method.map { ": \($0)" } ?? "")
+            }
         case .showNumbers:
             guard let h = HintSet.build(from: snap, generation: hintGeneration.next()) else {
                 r.result = "no-match: nothing to number in the front window"
@@ -224,6 +288,74 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func hideOverlay() {
         overlay.hide()
         escHotkey = nil // unregisters, so Esc reaches apps again
+    }
+
+    private func makeHotkeys(_ command: HotkeySpec, _ dictation: HotkeySpec) throws -> [HotKey] {
+        [
+            try HotKey(command, id: 1, onPress: { [weak self] in self?.pressed(.command) },
+                       onRelease: { [weak self] in self?.released(.command) }),
+            try HotKey(dictation, id: 2, onPress: { [weak self] in self?.pressed(.dictation) },
+                       onRelease: { [weak self] in self?.released(.dictation) }),
+        ]
+    }
+
+    /// Main thread. A bad file keeps the last good config; new hotkeys that
+    /// can't be registered keep the old ones. Either way the readout says why.
+    private func reloadConfig() {
+        switch store.load() {
+        case let .failure(e):
+            let first = e.issues.first.map(\.description) ?? "invalid"
+            log.note("config reload failed, kept the last good config: \(e.issues.map(\.description).joined(separator: " | "))")
+            panel.show("config.json: \(first)\n(kept the last good config; run `zipsqueal config check`)", state: .error)
+        case let .success(new):
+            var note = "config reloaded"
+            let desired = HotkeyBindings.Pair(command: hotkeyOverride ?? new.commandHotkey,
+                                              dictation: dictationOverride ?? new.dictationHotkey)
+            // Every reload replaces any pending pair, so release applies what
+            // the file says now (not an earlier save from the same hold).
+            switch bindings.reload(desired: desired, keyHeld: recording) {
+            case .keep: break
+            case let .deferred(p): note += "; new hotkeys \(p.command) / \(p.dictation) apply when you let go"
+            case let .apply(p): note += "; " + applyHotkeys(p.command, p.dictation)
+            }
+            config = new
+            configRevision += 1
+            log.note(note)
+            panel.show(note, state: note.contains("failed") || note.contains("NO hotkeys") ? .error : .done)
+            if axTrusted, !hotkeys.isEmpty { setStatus("Ready: \(hotkeySpec) commands, \(dictationSpec) dictation") }
+        }
+    }
+
+    /// Main thread, never while a key is held. Swaps the registered pair and
+    /// returns what actually happened, including a failed rollback.
+    private func applyHotkeys(_ cmd: HotkeySpec, _ dict: HotkeySpec) -> String {
+        let old = (hotkeySpec, dictationSpec)
+        hotkeys = [] // unregister the old pair first: re-registering a combo in use fails
+        do {
+            hotkeys = try makeHotkeys(cmd, dict)
+            hotkeySpec = cmd
+            dictationSpec = dict
+            bindings.didRegister(.init(command: cmd, dictation: dict))
+            return "hotkeys now \(cmd) / \(dict)"
+        } catch let newError {
+            do {
+                hotkeys = try makeHotkeys(old.0, old.1)
+                return "new hotkeys failed (\(newError)); kept \(old.0) / \(old.1)"
+            } catch let oldError {
+                hotkeys = []
+                setStatus("No hotkeys registered: relaunch zipsqueal")
+                return "new hotkeys failed (\(newError)) and restoring \(old.0) / \(old.1) failed too (\(oldError)): NO hotkeys are registered, relaunch zipsqueal"
+            }
+        }
+    }
+
+    /// After a key is released: apply hotkeys from a reload that arrived
+    /// while it was held.
+    private func applyPendingHotkeys() {
+        guard !recording, let p = bindings.released() else { return }
+        let note = applyHotkeys(p.command, p.dictation)
+        log.note("config: " + note)
+        panel.show(note, state: note.contains("failed") ? .error : .done)
     }
 
     /// Re-reads AXIsProcessTrusted and updates the menu bar if it changed.
@@ -324,6 +456,9 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func released(_ mode: Mode) {
         guard recording, mode == self.mode, let transcriber else { return }
         recording = false
+        // Not inside the Carbon release callback: that would unregister the
+        // very hotkey whose event is being handled.
+        if bindings.pending != nil { DispatchQueue.main.async { self.applyPendingHotkeys() } }
         busy = true
         statusItem.button?.title = "zsq …"
         let releasedAt = DispatchTime.now()
@@ -332,8 +467,12 @@ final class AppController: NSObject, NSApplicationDelegate {
         panel.show("Transcribing…", state: .working)
 
         let appNames = Actions.runningApps().compactMap(\.localizedName)
+        let cfg = config
+        let rev = configRevision
         // The vocabulary prompt helps commands and would bias dictation.
-        let prompt = usePrompt && mode == .command ? vocabularyPrompt(appNames: appNames) : nil
+        let prompt = usePrompt && mode == .command
+            ? vocabularyPrompt(appNames: appNames, extra: cfg.vocabulary) : nil
+        let grammar = CommandGrammar(config: cfg, prompt: prompt)
         work.async {
             let text = transcriber.transcribe(samples, prompt: prompt)
             let tText = ms(since: releasedAt)
@@ -344,7 +483,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             // that are too short or too quiet to hold speech.
             let gate = AudioGate.check(samples, sampleRate: Recorder.sampleRate)
             let cmd: Command = gate != .speech ? .empty
-                : mode == .command ? CommandParser.parse(text, appNames: appNames)
+                : mode == .command ? grammar.parse(text, appNames: appNames, frontApp: snap.app?.localizedName)
                 : CommandParser.dictation(text)
             var r = ActionRecord(time: Date(), transcript: text, command: cmd.logName, result: "")
             r.target = cmd.target
@@ -364,7 +503,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             if cmd.needsAccessibility && !AXIsProcessTrusted() {
                 r.result = "needs Accessibility (not granted); nothing done"
             } else {
-                self.runOnWork(cmd, snap, &r)
+                self.runOnWork(cmd, snap, cfg, rev, &r)
             }
             r.timings.releaseToActionMs = round1(ms(since: releasedAt))
             DispatchQueue.main.async {

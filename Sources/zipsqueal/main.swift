@@ -7,9 +7,9 @@ usage:
   zipsqueal [--hotkey option+space] [--dictation-hotkey ctrl+option+d] [--no-prompt]
       Menu bar app. Hold the command key, say a command, release. Hold the
       dictation key to type what you say instead.
-      --hotkey            command key: modifiers + key, e.g. option+space, cmd+shift+f5
-                          (also `defaults write zipsqueal hotkey <spec>`)
-      --dictation-hotkey  dictation key (also `defaults write zipsqueal dictationHotkey <spec>`)
+      Keys, verbs, app aliases and macros come from the config file (see
+      `zipsqueal config path`); --hotkey / --dictation-hotkey override it for
+      this run.
       --no-prompt    don't bias whisper toward running app names
   zipsqueal axdump [--app <name|bundle-id>]... [--no-flag] [--no-activate] [--max-labels N]
                    [--poll-ms 250] [--poll-timeout-ms 3000]
@@ -18,7 +18,12 @@ usage:
   zipsqueal transcribe <audio-file> [--no-prompt]
       Transcribe a file with the local model and time it (no mic, no AX).
   zipsqueal parse <text>
-      Show how a transcript parses.
+      Show how a transcript parses, with the config file.
+  zipsqueal config path | init | check [file]
+      path:  print the config file's location
+      init:  write the default config file (never overwrites)
+      check: validate (default: the config file); errors as line:column path: message.
+             Exit 0 when valid, 1 when not.
 
 """
 
@@ -67,27 +72,57 @@ case "transcribe":
     guard args.count == 1 else { fail(usage) }
     exit(TranscribeFile.run(path: args[0], usePrompt: usePrompt))
 
+case "config":
+    args.removeFirst()
+    exit(ConfigCLI.run(args))
+
 case "parse":
     args.removeFirst()
-    let cmd = CommandParser.parse(args.joined(separator: " "),
-                                  appNames: Actions.runningApps().compactMap(\.localizedName))
+    let cfg: Config
+    switch ConfigStore().load() {
+    case let .success(c): cfg = c
+    case let .failure(e): fail("config.json is invalid (run `zipsqueal config check`):\n\(e)")
+    }
+    let cmd = CommandGrammar(config: cfg).parse(args.joined(separator: " "),
+                                                 appNames: Actions.runningApps().compactMap(\.localizedName),
+                                                 frontApp: NSWorkspace.shared.frontmostApplication?.localizedName)
     print("\(cmd.logName)\(cmd.target.map { ": \($0)" } ?? "")")
     exit(0)
 
 default:
     let usePrompt = !takeFlag("--no-prompt")
-    let spec = takeValue("--hotkey") ?? UserDefaults.standard.string(forKey: "hotkey") ?? HotkeySpec.default.description
-    let dspec = takeValue("--dictation-hotkey") ?? UserDefaults.standard.string(forKey: "dictationHotkey")
-        ?? HotkeySpec.defaultDictation.description
+    let spec = takeValue("--hotkey")
+    let dspec = takeValue("--dictation-hotkey")
     guard args.isEmpty else { fail("unknown arguments: \(args)\n\n\(usage)") }
-    let hotkey: HotkeySpec, dictationHotkey: HotkeySpec
-    do { hotkey = try HotkeySpec.parse(spec) } catch { fail("bad hotkey \"\(spec)\": \(error)") }
-    do { dictationHotkey = try HotkeySpec.parse(dspec) } catch { fail("bad dictation hotkey \"\(dspec)\": \(error)") }
-    guard (hotkey.keyCode, hotkey.modifiers) != (dictationHotkey.keyCode, dictationHotkey.modifiers) else { fail("command and dictation hotkeys are both \(hotkey)") }
+    var hotkey: HotkeySpec?, dictationHotkey: HotkeySpec?
+    if let spec { do { hotkey = try HotkeySpec.parse(spec) } catch { fail("bad hotkey \"\(spec)\": \(error)") } }
+    if let dspec { do { dictationHotkey = try HotkeySpec.parse(dspec) } catch { fail("bad dictation hotkey \"\(dspec)\": \(error)") } }
+
+    let store = ConfigStore()
+    var startupConfigError: String?
+    do {
+        if try store.ensureFile() { FileHandle.standardError.write(Data("wrote the default config to \(store.url.path)\n".utf8)) }
+    } catch {
+        startupConfigError = "couldn't write \(store.url.path): \(error)"
+    }
+    var config = Config.defaults
+    switch store.load() {
+    case let .success(c): config = c
+    case let .failure(e):
+        // Start with the defaults rather than not at all; the readout says why.
+        startupConfigError = "config.json: \(e.issues.first?.description ?? "invalid") (using the defaults; run `zipsqueal config check`)"
+        FileHandle.standardError.write(Data("config.json is invalid, using the defaults:\n\(e)\n".utf8))
+    }
+    let cmdKey = hotkey ?? config.commandHotkey, dictKey = dictationHotkey ?? config.dictationHotkey
+    guard (cmdKey.keyCode, cmdKey.modifiers) != (dictKey.keyCode, dictKey.modifiers) else {
+        fail("command and dictation hotkeys are both \(cmdKey)")
+    }
 
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory) // menu bar only, no Dock icon, never steals focus
-    let controller = AppController(hotkey: hotkey, dictationHotkey: dictationHotkey, usePrompt: usePrompt)
+    let controller = AppController(config: config, store: store, hotkeyOverride: hotkey,
+                                   dictationOverride: dictationHotkey, usePrompt: usePrompt)
+    controller.startupConfigError = startupConfigError
     app.delegate = controller
     app.run()
 }
@@ -140,5 +175,41 @@ enum TranscribeFile {
         }
         if let err { throw err }
         return Array(UnsafeBufferPointer(start: outBuf.floatChannelData![0], count: Int(outBuf.frameLength)))
+    }
+}
+
+enum ConfigCLI {
+    static func run(_ args: [String]) -> Int32 {
+        let store = ConfigStore()
+        switch args.first {
+        case "path":
+            print(store.url.path)
+            return 0
+        case "init":
+            do {
+                if try store.ensureFile() { print("wrote \(store.url.path)") } else { print("exists, left as is: \(store.url.path)") }
+                return 0
+            } catch {
+                FileHandle.standardError.write(Data("config init: \(error)\n".utf8))
+                return 1
+            }
+        case "check":
+            let url = args.count > 1 ? URL(fileURLWithPath: args[1]) : store.url
+            guard let data = try? Data(contentsOf: url) else {
+                FileHandle.standardError.write(Data("can't read \(url.path)\n".utf8))
+                return 1
+            }
+            switch ConfigLoader.load(String(decoding: data, as: UTF8.self)) {
+            case let .success(c):
+                print("ok: \(url.path) (\(c.apps.count) apps, \(c.commands.count) commands, hotkeys \(c.commandHotkey) / \(c.dictationHotkey))")
+                return 0
+            case let .failure(e):
+                for i in e.issues { print("\(url.lastPathComponent):\(i)") }
+                return 1
+            }
+        default:
+            FileHandle.standardError.write(Data("usage: zipsqueal config path | init | check [file]\n".utf8))
+            return 64
+        }
     }
 }

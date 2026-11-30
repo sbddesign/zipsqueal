@@ -32,6 +32,29 @@ public struct HotkeySpec: Equatable, Sendable, CustomStringConvertible {
     /// Esc key closes it. Bypasses `parse`, which demands a modifier.
     public static let escapeKey = HotkeySpec(keyCode: 53, modifiers: 0, description: "esc")
 
+    /// A key combination for a config macro ("cmd+t", "escape", "cmd+shift+]").
+    /// Unlike `parse`, a bare key is allowed: a macro sends keys, it doesn't
+    /// listen for them.
+    public static func parseCombo(_ spec: String) throws -> HotkeySpec {
+        do { return try parse(spec) } catch ParseError.noModifier {
+            let t = spec.lowercased().trimmingCharacters(in: .whitespaces)
+            guard let code = keyCodes[t] else { throw ParseError.unknownToken(t) }
+            return HotkeySpec(keyCode: code, modifiers: 0, description: t)
+        }
+    }
+
+    /// Keys a macro may only send with `"confirm": true`: quitting,
+    /// closing, deleting, force-quit, logging out.
+    public var isRisky: Bool {
+        let cmd = modifiers & Self.cmdKey != 0
+        switch keyCode {
+        case 12, 13: return cmd                       // cmd+q, cmd+w (and with shift/option)
+        case 51, 117: return true                     // delete, forward delete, with anything
+        case 53: return cmd && modifiers & Self.optionKey != 0 // cmd+option+esc
+        default: return false
+        }
+    }
+
     /// Requires at least one modifier: a bare key would swallow normal typing.
     public static func parse(_ spec: String) throws -> HotkeySpec {
         var mods: UInt32 = 0
@@ -62,6 +85,10 @@ public struct HotkeySpec: Equatable, Sendable, CustomStringConvertible {
             "f1": 122, "f2": 120, "f3": 99, "f4": 118, "f5": 96, "f6": 97,
             "f7": 98, "f8": 100, "f9": 101, "f10": 109, "f11": 103, "f12": 111,
             "0": 29, "1": 18, "2": 19, "3": 20, "4": 21, "5": 23, "6": 22, "7": 26, "8": 28, "9": 25,
+            "delete": 51, "backspace": 51, "forwarddelete": 117,
+            "left": 123, "right": 124, "down": 125, "up": 126,
+            "home": 115, "end": 119, "pageup": 116, "pagedown": 121,
+            "[": 33, "]": 30, ",": 43, ".": 47, "/": 44, ";": 41, "'": 39, "-": 27, "=": 24, "\\": 42,
         ]
         let letters: [(String, UInt32)] = [
             ("a", 0), ("s", 1), ("d", 2), ("f", 3), ("h", 4), ("g", 5), ("z", 6), ("x", 7),
@@ -72,4 +99,54 @@ public struct HotkeySpec: Equatable, Sendable, CustomStringConvertible {
         for (k, v) in letters { m[k] = v }
         return m
     }()
+}
+
+/// Which hotkey pair should be registered, across config reloads that may
+/// arrive while a key is held (a held Carbon hotkey can't be swapped).
+/// Every reload replaces any pending pair with the latest config's, so the
+/// pair applied on release is always what the file says now.
+public struct HotkeyBindings: Equatable, Sendable {
+    public struct Pair: Equatable, Sendable {
+        public let command: HotkeySpec
+        public let dictation: HotkeySpec
+        public init(command: HotkeySpec, dictation: HotkeySpec) {
+            self.command = command
+            self.dictation = dictation
+        }
+    }
+
+    public enum Step: Equatable, Sendable {
+        /// Nothing to change.
+        case keep
+        /// Register this pair now.
+        case apply(Pair)
+        /// A key is held; this pair is pending until release.
+        case deferred(Pair)
+    }
+
+    public private(set) var registered: Pair
+    public private(set) var pending: Pair?
+
+    public init(registered: Pair) { self.registered = registered }
+
+    /// A config reload asked for `desired`.
+    public mutating func reload(desired: Pair, keyHeld: Bool) -> Step {
+        if keyHeld {
+            pending = desired == registered ? nil : desired
+            return pending.map(Step.deferred) ?? .keep
+        }
+        pending = nil
+        return desired == registered ? .keep : .apply(desired)
+    }
+
+    /// The held key was released: the pending pair to apply, if any.
+    public mutating func released() -> Pair? {
+        defer { pending = nil }
+        guard let p = pending, p != registered else { return nil }
+        return p
+    }
+
+    /// Record what is actually registered after an apply (the new pair, or
+    /// the old one after a rollback).
+    public mutating func didRegister(_ pair: Pair) { registered = pair }
 }

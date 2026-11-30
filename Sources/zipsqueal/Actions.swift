@@ -48,7 +48,7 @@ enum Actions {
             unfocus(snapshot, &r)
         case let .noMatch(text):
             r.result = "no-match: nothing done" + hint(for: text, snapshot)
-        case .showNumbers, .hideNumbers, .pick:
+        case .showNumbers, .hideNumbers, .pick, .macro:
             // Handled by AppController, which owns the overlay.
             r.result = "failed: hint command reached Actions.run"
         }
@@ -167,6 +167,17 @@ enum Actions {
             if s4 { return finish(ok: "Shift-Tab") }
         }
         finish(ok: nil)
+    }
+
+    /// A config macro's keys, to the front app at key press only.
+    static func sendKeys(_ combo: HotkeySpec, toPID pid: pid_t, _ r: inout ActionRecord) {
+        var flags: CGEventFlags = []
+        if combo.modifiers & HotkeySpec.cmdKey != 0 { flags.insert(.maskCommand) }
+        if combo.modifiers & HotkeySpec.shiftKey != 0 { flags.insert(.maskShift) }
+        if combo.modifiers & HotkeySpec.optionKey != 0 { flags.insert(.maskAlternate) }
+        if combo.modifiers & HotkeySpec.controlKey != 0 { flags.insert(.maskControl) }
+        postKey(CGKeyCode(combo.keyCode), flags: flags, toPID: pid, &r)
+        r.method = "keys \(combo) (to pid)"
     }
 
     /// Posts a key press. With `toPID` it goes to that process only

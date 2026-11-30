@@ -22,6 +22,8 @@ public enum Command: Equatable, Sendable {
     case hideNumbers
     /// "pick 12": press (or focus) the element with that hint number.
     case pick(Int)
+    /// A user macro from the config file, by index into `Config.commands`.
+    case macro(Int)
     /// Speech that is not a command. Nothing happens; the readout says so.
     case noMatch(text: String)
     /// Silence, whisper's non-speech markers or known hallucinations.
@@ -30,86 +32,126 @@ public enum Command: Equatable, Sendable {
 
 /// Commands first: in command mode a transcript is a command or nothing.
 /// Text is only ever typed by `type …` or while the dictation key is held.
-public enum CommandParser {
-    /// Verbs are matched on normalized words, longest first.
-    private static let verbs: [(words: [String], make: (String) -> Command)] = [
-        (["switch", "to"], { .switchTo(app: $0) }),
-        (["go", "to"], { .switchTo(app: $0) }),
-        (["open"], { .switchTo(app: $0) }),
-        (["focus"], { .switchTo(app: $0) }),
-        (["window"], { .window(title: $0) }),
-        (["click", "on"], { .click(label: $0) }),
-        (["click"], { .click(label: $0) }),
-        (["press"], { .click(label: $0) }),
-    ]
+/// The vocabulary comes from a `Config` (the user's file merged with the
+/// built-in defaults).
+public struct CommandGrammar: Sendable {
+    public let config: Config
+    /// Normalized words of whisper's initial prompt. A transcript that is
+    /// just a run of these is the prompt echoed back from near-silence.
+    public var promptWords: [String]
 
-    private static let fixed: [[String]: Command] = [
-        ["next", "field"]: .nextField,
-        ["previous", "field"]: .previousField,
-        ["prev", "field"]: .previousField,
-        ["last", "field"]: .previousField,
-        ["escape"]: .escape,
-        ["press", "escape"]: .escape,
-        ["cancel"]: .escape,
-        ["unfocus"]: .unfocus,
-        ["defocus"]: .unfocus,
-        ["blur"]: .unfocus,
-        ["show", "numbers"]: .showNumbers,
-        ["numbers"]: .showNumbers,
-        ["show", "hints"]: .showNumbers,
-        ["hints"]: .showNumbers,
-        ["hide", "numbers"]: .hideNumbers,
-        ["hide", "hints"]: .hideNumbers,
-        ["close", "numbers"]: .hideNumbers,
-        ["no", "numbers"]: .hideNumbers,
-    ]
+    public init(config: Config = .defaults, prompt: String? = nil) {
+        self.config = config
+        promptWords = prompt.map(Normalize.words) ?? []
+    }
 
     /// A lone app name has to match this well to count as "switch to".
     /// Stricter than the matcher's default because nothing else marks it as
     /// a command.
     public static let bareAppThreshold = 0.8
 
-    /// Parse a command-mode transcript. `appNames` are the running apps: a
-    /// transcript that is just one of them ("Signal.") means switch to it.
-    public static func parse(_ transcript: String, appNames: [String] = []) -> Command {
+    /// Shortest prompt echo treated as noise. Two-word commands ("next
+    /// field") also appear in the prompt and must still work.
+    public static let minEchoWords = 3
+
+    /// Parse a command-mode transcript. `appNames` are the running apps;
+    /// `frontApp` scopes macros that list `apps`.
+    public func parse(_ transcript: String, appNames: [String] = [], frontApp: String? = nil) -> Command {
         let cleaned = Normalize.stripNonSpeech(transcript)
         if Hallucination.isLikely(cleaned) { return .empty }
         let words = Normalize.words(cleaned)
         if words.isEmpty { return .empty }
+        if isPromptEcho(words) { return .empty }
 
-        if let cmd = fixed[words] { return cmd }
-
-        // `type <text>`: keep the original text after the verb.
-        if words.first == "type" {
-            let text = Normalize.dropLeadingVerb(from: cleaned)
-            return text.isEmpty ? .empty : .type(text: text)
+        // 1. Exact phrases win over everything that matches by prefix, so a
+        //    verb "focus" can't eat "unfocus", nor "number" eat "numbers".
+        for ph in Config.Phrase.allCases where config.phrases[ph]?.contains(words) == true {
+            return ph.command
         }
-
-        // "pick 12" / "pick twelve" / "number 7".
-        if let first = words.first, ["pick", "number"].contains(first) {
-            // Validate the raw text, not the normalized words: normalizing
-            // turns "-2" into "2" and "2.5" into "2 5".
-            // Only spaces, commas or colons may follow the verb: a "-" there
-            // is a sign.
-            let rest = cleaned.replacingOccurrences(of: #"^\s*(?i:pick|number)[\s,:]*"#, with: "", options: .regularExpression)
-            guard let n = NumberWords.parseSpoken(rest), n > 0 else {
-                return .noMatch(text: cleaned)
+        // 2. User macros, exact.
+        for (i, m) in config.commands.enumerated() where m.say.contains(words) {
+            if let scope = m.apps {
+                guard let front = frontApp, scope.contains(where: { $0.caseInsensitiveCompare(front) == .orderedSame }) else { continue }
             }
-            return .pick(n)
+            return .macro(i)
         }
-
-        for verb in verbs where words.starts(with: verb.words) {
-            let rest = words.dropFirst(verb.words.count).joined(separator: " ")
-            if rest.isEmpty { return .empty }
-            return verb.make(rest)
+        // 3. Verbs, longest first.
+        let verbs = Config.Verb.allCases
+            .flatMap { v in (config.verbs[v] ?? []).map { (verb: v, words: $0) } }
+            .sorted { $0.words.count > $1.words.count }
+        for v in verbs where words.starts(with: v.words) {
+            switch v.verb {
+            case .type:
+                // Keep the original text after the verb.
+                let text = Self.dropLeadingWords(v.words.count, from: cleaned)
+                return text.isEmpty ? .empty : .type(text: text)
+            case .pick:
+                // Validate the raw text, not the normalized words: normalizing
+                // turns "-2" into "2" and "2.5" into "2 5". Only spaces,
+                // commas or colons may follow the verb: a "-" there is a sign.
+                let rest = Self.dropLeadingWords(v.words.count, from: cleaned, allowedSeparators: " ,:")
+                guard let n = NumberWords.parseSpoken(rest), n > 0 else { return .noMatch(text: cleaned) }
+                return .pick(n)
+            case .switch:
+                let rest = Array(words.dropFirst(v.words.count))
+                if rest.isEmpty { return .empty }
+                return .switchTo(app: alias(rest) ?? rest.joined(separator: " "))
+            case .window:
+                let rest = words.dropFirst(v.words.count).joined(separator: " ")
+                return rest.isEmpty ? .empty : .window(title: rest)
+            case .click:
+                let rest = words.dropFirst(v.words.count).joined(separator: " ")
+                return rest.isEmpty ? .empty : .click(label: rest)
+            }
         }
-
-        let spoken = words.joined(separator: " ")
-        let apps = appNames.enumerated().map { Candidate(label: $1, order: $0, payload: $0) }
-        if let m = FuzzyMatcher.best(spoken, in: apps, threshold: bareAppThreshold), !m.isAmbiguous {
-            return .switchTo(app: spoken)
+        // 4. A lone app name or alias.
+        if config.bareAppNames {
+            if let name = alias(words), appNames.contains(where: { $0.caseInsensitiveCompare(name) == .orderedSame }) {
+                return .switchTo(app: name)
+            }
+            let spoken = words.joined(separator: " ")
+            let apps = appNames.enumerated().map { Candidate(label: $1, order: $0, payload: $0) }
+            if let m = FuzzyMatcher.best(spoken, in: apps, threshold: Self.bareAppThreshold), !m.isAmbiguous {
+                return .switchTo(app: spoken)
+            }
         }
         return .noMatch(text: cleaned)
+    }
+
+    /// The app an alias names, if `words` is exactly one of its aliases.
+    func alias(_ words: [String]) -> String? {
+        config.apps.first { $0.aliases.contains(words) }?.name
+    }
+
+    func isPromptEcho(_ words: [String]) -> Bool {
+        guard words.count >= Self.minEchoWords, words.count <= promptWords.count else { return false }
+        for i in 0...(promptWords.count - words.count) where Array(promptWords[i..<(i + words.count)]) == words {
+            return true
+        }
+        return false
+    }
+
+    /// Text after the first `n` words of `s` and the separators after them,
+    /// keeping the speaker's casing and punctuation. With
+    /// `allowedSeparators` only those characters may separate the verb from
+    /// the rest; anything else stays in the result (so "pick -2" keeps "-2").
+    static func dropLeadingWords(_ n: Int, from s: String, allowedSeparators: String = " ,.:;!?-") -> String {
+        var rest = Substring(s)
+        for _ in 0..<n {
+            rest = rest.drop(while: { !$0.isLetter && !$0.isNumber })
+            rest = rest.drop(while: { $0.isLetter || $0.isNumber || $0 == "'" || $0 == "\u{2019}" })
+        }
+        return String(rest.drop(while: { allowedSeparators.contains($0) || $0 == " " }))
+            .trimmingCharacters(in: .whitespaces)
+    }
+}
+
+/// The built-in grammar, for callers without a config.
+public enum CommandParser {
+    public static let bareAppThreshold = CommandGrammar.bareAppThreshold
+
+    public static func parse(_ transcript: String, appNames: [String] = []) -> Command {
+        CommandGrammar().parse(transcript, appNames: appNames)
     }
 
     /// Parse a transcript recorded with the dictation key held.

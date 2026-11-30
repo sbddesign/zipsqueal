@@ -111,6 +111,18 @@ Number hints, in Brave, Buzz and Hermes (about 5 min):
 
 Mark whether the numbers sit on the right elements, and note any element you wanted that had no number.
 
+Config file (about 5 min). The binary is `build/Zipsqueal.app/Contents/MacOS/zipsqueal`:
+
+| # | Do | Expect |
+|---|---|---|
+| C1 | `zipsqueal config path`, then open that file | the default config, with example `apps` and `commands` |
+| C2 | add `"take me to"` to `verbs.switch` (keep the other entries), save, run `zipsqueal config check` | `ok: …`. Within a second the readout says `config reloaded` |
+| C3 | say "take me to Signal" | Signal comes to the front |
+| C4 | in Brave, say "new tab" | a new tab opens (the example macro). In another app, "new tab" does nothing |
+| C5 | say "close tab" once, then again within 5 s | the first time the readout says `say “close tab” again…` and nothing happens. The second time the tab closes |
+| C6 | break the file (delete a `"`), save | the readout shows `config.json: <line>:<col> …` and commands keep working as before |
+| C7 | fix it and save | `config reloaded` |
+
 Two safety checks. Run them once, in any app with text fields. Use something disposable, like two new TextEdit documents side by side:
 
 | # | Do | Expect |

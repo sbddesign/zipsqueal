@@ -74,6 +74,7 @@ extension Command {
         case .showNumbers: "show-numbers"
         case .hideNumbers: "hide-numbers"
         case .pick: "pick"
+        case .macro: "macro"
         case .empty: "empty"
         }
     }
@@ -82,6 +83,7 @@ extension Command {
         switch self {
         case let .switchTo(s), let .window(s), let .click(s), let .type(s), let .dictation(s), let .noMatch(s): s
         case let .pick(n): String(n)
+        case let .macro(i): "#\(i)"
         case .nextField, .previousField, .escape, .unfocus, .showNumbers, .hideNumbers, .empty: nil
         }
     }
@@ -99,9 +101,11 @@ public func stepFieldIndex(count: Int, current: Int?, forward: Bool) -> Int? {
 /// and the names currently on screen (app names like "Obsidian" or "cmux"
 /// are otherwise often misheard). Capped so it stays well under whisper's
 /// 224-token prompt window.
-public func vocabularyPrompt(appNames: [String], maxChars: Int = 400) -> String {
-    var prompt = "Switch to, go to, window, click, next field, previous field, escape, unfocus, show numbers, pick 12, type."
-    for name in appNames where !name.isEmpty {
+public func vocabularyPrompt(appNames: [String], extra: [String] = [], maxChars: Int = 240) -> String {
+    // Kept short: with near-silent audio whisper tends to echo its prompt,
+    // and a long prompt gives it more to echo (CommandGrammar filters echoes).
+    var prompt = "Go to, click, next field, escape, show numbers, pick 12, type."
+    for name in extra + appNames where !name.isEmpty {
         let next = prompt + " " + name + ","
         if next.count > maxChars { break }
         prompt = next
