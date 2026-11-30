@@ -418,13 +418,22 @@ private struct Validator {
     /// A *newly added* built-in entry must never break a file that worked
     /// before, so in lists the file didn't set, drop new entries the user's
     /// own bindings already claim: a macro's phrase, a phrase list they set,
-    /// or a phrase starting with a verb they added. Entries that were already
+    /// a configured app name or alias (with bare app names on), or a phrase
+    /// starting with a verb they added. Entries that were already
     /// built in keep the usual collision checks (a verb "show" is still
     /// rejected for swallowing "show numbers").
     mutating func yieldDefaultPhrases(_ c: inout Config) {
         var claimed = Set<[String]>()
         for m in c.commands { claimed.formUnion(m.say) }
         for ph in userPhrases { claimed.formUnion(c.phrases[ph] ?? []) }
+        // With bare app names on, a configured app name or alias on its own
+        // switches apps; a new built-in phrase must not take that over.
+        if c.bareAppNames {
+            for a in c.apps {
+                claimed.formUnion(a.aliases)
+                claimed.insert(Normalize.words(a.name))
+            }
+        }
         let addedVerbs = Config.Verb.allCases.filter(userVerbs.contains).flatMap { v in
             (c.verbs[v] ?? []).filter { Config.defaults.verbs[v]?.contains($0) != true }
         }

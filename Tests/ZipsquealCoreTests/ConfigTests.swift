@@ -43,6 +43,15 @@ final class ConfigLoadTests: XCTestCase {
         let d = ok(#"{"version":1,"commands":[{"say":["escaped"],"keys":"cmd+e"}]}"#)
         XCTAssertEqual(CommandGrammar(config: d).parse("Escaped."), .macro(0))
         XCTAssertEqual(CommandGrammar(config: d).parse("escape"), .escape)
+        // A configured app alias keeps switching apps (review of c90c88d).
+        let a = ok(#"{"version":1,"apps":[{"name":"Signal","aliases":["unfocused"]}]}"#)
+        XCTAssertEqual(CommandGrammar(config: a).parse("Unfocused.", appNames: ["Signal"]), .switchTo(app: "Signal"))
+        XCTAssertEqual(CommandGrammar(config: a).parse("defocused", appNames: ["Signal"]), .unfocus)
+        // With bare app names off the alias only works after a verb, so the
+        // built-in phrase can have the bare word.
+        let off = ok(#"{"version":1,"bareAppNames":false,"apps":[{"name":"Signal","aliases":["unfocused"]}]}"#)
+        XCTAssertEqual(CommandGrammar(config: off).parse("Unfocused.", appNames: ["Signal"]), .unfocus)
+        XCTAssertEqual(CommandGrammar(config: off).parse("go to unfocused", appNames: ["Signal"]), .switchTo(app: "Signal"))
         // A user verb that a new default phrase would shadow keeps working.
         let v = ok(#"{"version":1,"verbs":{"switch":["switch to","go to","open","focus","on"]}}"#)
         XCTAssertEqual(CommandGrammar(config: v).parse("on Signal", appNames: ["Signal"]), .switchTo(app: "signal"))
