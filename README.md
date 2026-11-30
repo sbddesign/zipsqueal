@@ -28,7 +28,7 @@ Commands (Option+Space):
 | `show numbers` (or `numbers`) | draws a numbered badge on every button, link and text field in the front window |
 | `pick <N>` ("pick 12", "pick twelve") | presses that numbered element, or focuses it if it's a text field, then hides the numbers. `pick <label>` with no number in it ("pick Infinite Video") is the same as `click <label>` |
 | `show history` (or `history`) | opens **History…**: your recent transcripts, newest first, each with Copy, plus Copy all and Clear. Also in the menu |
-| `zipsqueal settings` (or `open zipsqueal settings`) | opens zipsqueal's **Settings…**, the same as the menu. Plain "settings" still switches to System Settings. Useful when a full menu bar has pushed the Z behind the camera notch: zipsqueal says so once at launch (with "Don't show again"), and the fix is to make room on the right of the menu bar |
+| `zipsqueal settings` (or `open zipsqueal settings`) | opens zipsqueal's **Settings…**, the same as the menu. Plain "settings" still switches to System Settings. Useful when a full menu bar has pushed the Z behind the camera notch: zipsqueal says so once, until you dismiss it, and the fix is to make room on the right of the menu bar |
 | `copy last` (or `copy that`) | puts your most recent transcript on the clipboard, e.g. dictation that missed its text box |
 | `about zipsqueal` | opens About Zipsqueal (version, licence). So does opening the app again while it runs, if the menu bar icon is hidden |
 | `hide numbers` | hides them; so do the Esc key and saying "escape" while they're shown |
