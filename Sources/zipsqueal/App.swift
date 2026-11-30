@@ -99,6 +99,9 @@ final class AppController: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
         menu.addItem(withTitle: "About Zipsqueal", action: #selector(showAbout), keyEquivalent: "").target = self
         menu.addItem(withTitle: "History…", action: #selector(showHistory), keyEquivalent: "").target = self
+        // The menu bar lays items out after launch; check where the Z landed
+        // once it has settled.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.checkNotch() }
         menu.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: ",").target = self
         menu.addItem(.separator())
         statusLine = NSMenuItem(title: "Starting…", action: nil, keyEquivalent: "")
@@ -277,6 +280,10 @@ final class AppController: NSObject, NSApplicationDelegate {
             r.result = "ok"
             r.method = "history window"
             DispatchQueue.main.async { self.showHistory() }
+        case .showSettings:
+            r.result = "ok"
+            r.method = "settings window"
+            DispatchQueue.main.async { self.showSettings() }
         case .copyLast:
             r.method = "clipboard"
             // One main-queue step (check, lookup, clipboard write), so a
@@ -576,6 +583,36 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     @objc private func showAbout() { About.show() }
+
+    // MARK: Notch
+
+    private var notchNoticeShown = false
+    static let notchNoticeSuppressedKey = "notchNoticeSuppressed"
+
+    /// A full menu bar pushes new items behind the camera notch, where macOS
+    /// still counts them as visible. Say so once per launch, with the way
+    /// out, unless the person chose "Don't show again".
+    private func checkNotch() {
+        guard let window = statusItem.button?.window, let screen = window.screen else { return }
+        let hidden = NotchCheck.isHidden(item: window.frame, left: screen.auxiliaryTopLeftArea,
+                                         right: screen.auxiliaryTopRightArea)
+        let suppressed = UserDefaults.standard.bool(forKey: Self.notchNoticeSuppressedKey)
+        if hidden { log.note("menu bar item is behind the notch (x \(Int(window.frame.minX))-\(Int(window.frame.maxX))); notice \(suppressed ? "suppressed" : "shown")") }
+        guard NotchCheck.shouldNotify(hidden: hidden, shownThisLaunch: notchNoticeShown, suppressed: suppressed),
+              !recording else { return }
+        notchNoticeShown = true
+        let alert = NSAlert()
+        alert.messageText = NotchCheck.message
+        alert.informativeText = NotchCheck.detail
+        alert.addButton(withTitle: "OK")
+        alert.showsSuppressionButton = true
+        alert.suppressionButton?.title = "Don\u{2019}t show again"
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
+        if alert.suppressionButton?.state == .on {
+            UserDefaults.standard.set(true, forKey: Self.notchNoticeSuppressedKey)
+        }
+    }
 
     @objc private func showHistory() {
         history.onChange = { [weak self] in self?.historyWindow.reload() }

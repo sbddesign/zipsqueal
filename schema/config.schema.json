@@ -141,6 +141,9 @@
         "copyLast": {
           "$ref": "#/$defs/phrases"
         },
+        "showSettings": {
+          "$ref": "#/$defs/phrases"
+        },
         "note": {
           "$ref": "#/$defs/note"
         },

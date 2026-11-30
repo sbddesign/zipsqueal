@@ -54,7 +54,7 @@ enum Actions {
             moveFocus(forward: forward, count: count, snapshot, &r)
         case .activate:
             activate(snapshot, &r)
-        case .showNumbers, .hideNumbers, .pick, .macro, .about, .showHistory, .copyLast:
+        case .showNumbers, .hideNumbers, .pick, .macro, .about, .showHistory, .showSettings, .copyLast:
             // Handled by AppController, which owns the overlay.
             r.result = "failed: hint command reached Actions.run"
         }
