@@ -54,6 +54,14 @@ final class AppController: NSObject, NSApplicationDelegate {
     // press time is always finished before the release block reads it.
     private var recording = false
     private var mode = Mode.command
+    /// Hold/toggle state for both keys (Core, tested). Main thread.
+    private var ptt = PushToTalk()
+    private var toggleTimer: Timer?
+    /// Was the recording in progress started in toggle mode.
+    private var recordingIsToggle = false
+    /// Hotkeys unregistered while the Settings window records keys.
+    private var hotkeysSuspended = false
+    private var settings: SettingsWindow?
     /// True from key release until the action has run. Presses in that
     /// window are refused, so focus captured at press is never stale.
     private var busy = false
@@ -72,6 +80,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         history = HistoryStore(limit: config.historyLimit)
         self.hotkeyOverride = hotkeyOverride
         self.dictationOverride = dictationOverride
+        ptt = PushToTalk(command: config.commandMode, dictation: config.dictationMode)
         hotkeySpec = hotkeyOverride ?? config.commandHotkey
         dictationSpec = dictationOverride ?? config.dictationHotkey
         bindings = HotkeyBindings(registered: .init(command: hotkeySpec, dictation: dictationSpec))
@@ -87,6 +96,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
         menu.addItem(withTitle: "About Zipsqueal", action: #selector(showAbout), keyEquivalent: "").target = self
         menu.addItem(withTitle: "History…", action: #selector(showHistory), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: ",").target = self
         menu.addItem(.separator())
         statusLine = NSMenuItem(title: "Starting…", action: nil, keyEquivalent: "")
         menu.addItem(statusLine)
@@ -322,28 +332,96 @@ final class AppController: NSObject, NSApplicationDelegate {
         // building it and this main-thread hop.
         guard hintGeneration.isCurrent(h.generation) else { return }
         overlay.show(h)
-        if escHotkey == nil {
-            do {
-                escHotkey = try HotKey(HotkeySpec.escapeKey, id: 3, onPress: { [weak self] in
-                    self?.dismissHintsNow()
-                }, onRelease: {})
-            } catch {
-                log.note("esc hotkey unavailable while numbers are shown: \(error)")
-            }
-        }
+        syncEscape()
     }
 
     private func hideOverlay() {
         overlay.hide()
-        escHotkey = nil // unregisters, so Esc reaches apps again
+        syncEscape()
+    }
+
+    /// The bare Esc key is grabbed only while something wants it: the number
+    /// overlay, or a toggle-mode recording (Esc discards it). Otherwise it
+    /// belongs to the apps. One registration serves both. Deferred to the
+    /// next main-loop turn, never inside a Carbon callback (unregistering
+    /// the hotkey whose event is being handled).
+    private func syncEscape() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            let wanted = self.ptt.wantsEscape || self.overlay.isVisible
+            if wanted, self.escHotkey == nil {
+                do {
+                    self.escHotkey = try HotKey(HotkeySpec.escapeKey, id: 3, onPress: { [weak self] in self?.escPressed() },
+                                                onRelease: {})
+                } catch {
+                    self.log.note("esc hotkey unavailable: \(error)")
+                }
+            } else if !wanted, self.escHotkey != nil {
+                self.escHotkey = nil // unregisters, so Esc reaches apps again
+            }
+        }
+    }
+
+    private func escPressed() {
+        if ptt.wantsEscape { handle(ptt.cancel()) } else { dismissHintsNow() }
+    }
+
+    // MARK: push-to-talk keys
+
+    private func pttKey(_ m: Mode) -> PushToTalk.Key { m == .command ? .command : .dictation }
+    private func mode(of k: PushToTalk.Key) -> Mode { k == .command ? .command : .dictation }
+    private func nowSeconds() -> Double { Double(monotonicMs()) / 1000 }
+
+    private func keyDown(_ m: Mode) { handle(ptt.keyDown(pttKey(m), now: nowSeconds())) }
+    private func keyUp(_ m: Mode) { handle(ptt.keyUp(pttKey(m))) }
+
+    /// Carries out what the push-to-talk state machine decided.
+    private func handle(_ e: PushToTalk.Effect) {
+        switch e {
+        case .none: break
+        case let .start(k):
+            if !startRecording(mode(of: k)) { ptt.failed() }
+        case let .finish(k, timedOut):
+            finishRecording(mode(of: k), timedOut: timedOut)
+        case let .discard(k):
+            discardRecording(mode(of: k))
+        }
+        syncEscape()
+        syncToggleTimer()
+    }
+
+    /// While a toggle recording runs, check its length cap.
+    private func syncToggleTimer() {
+        if ptt.wantsEscape {
+            guard toggleTimer == nil else { return }
+            toggleTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+                guard let self else { return }
+                self.handle(self.ptt.tick(now: self.nowSeconds()))
+            }
+        } else {
+            toggleTimer?.invalidate()
+            toggleTimer = nil
+        }
+    }
+
+    /// Esc or "cancel" during a toggle recording: stop the mic, keep nothing.
+    private func discardRecording(_ mode: Mode) {
+        guard recording, mode == self.mode else { return }
+        recording = false
+        _ = recorder.stop()
+        work.async { self.snapshot = nil }
+        setBarMark(axTrusted ? "" : "⚠")
+        panel.show("Cancelled: recording discarded", state: .refused)
+        log.note("recording discarded (\(mode.rawValue), toggle)")
+        if bindings.pending != nil { DispatchQueue.main.async { self.applyPendingHotkeys() } }
     }
 
     private func makeHotkeys(_ command: HotkeySpec, _ dictation: HotkeySpec) throws -> [HotKey] {
         [
-            try HotKey(command, id: 1, onPress: { [weak self] in self?.pressed(.command) },
-                       onRelease: { [weak self] in self?.released(.command) }),
-            try HotKey(dictation, id: 2, onPress: { [weak self] in self?.pressed(.dictation) },
-                       onRelease: { [weak self] in self?.released(.dictation) }),
+            try HotKey(command, id: 1, onPress: { [weak self] in self?.keyDown(.command) },
+                       onRelease: { [weak self] in self?.keyUp(.command) }),
+            try HotKey(dictation, id: 2, onPress: { [weak self] in self?.keyDown(.dictation) },
+                       onRelease: { [weak self] in self?.keyUp(.dictation) }),
         ]
     }
 
@@ -362,12 +440,13 @@ final class AppController: NSObject, NSApplicationDelegate {
                                               dictation: dictationOverride ?? new.dictationHotkey)
             // Every reload replaces any pending pair, so release applies what
             // the file says now (not an earlier save from the same hold).
-            switch bindings.reload(desired: desired, keyHeld: recording) {
+            switch bindings.reload(desired: desired, keyHeld: recording || hotkeysSuspended) {
             case .keep: break
             case let .deferred(p): note += "; new hotkeys \(p.command) / \(p.dictation) apply when you let go"
             case let .apply(p): note += "; " + applyHotkeys(p.command, p.dictation)
             }
             config = new
+            ptt.modes = [.command: new.commandMode, .dictation: new.dictationMode] // from the next recording on
             configRevision += 1
             history.setLimit(new.historyLimit)
             if let e = history.fileError { note += "; history failed: \(e)" }
@@ -383,6 +462,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func applyHotkeys(_ cmd: HotkeySpec, _ dict: HotkeySpec) -> String {
         let old = (hotkeySpec, dictationSpec)
         hotkeys = [] // unregister the old pair first: re-registering a combo in use fails
+        ptt.keysReregistered()
         do {
             hotkeys = try makeHotkeys(cmd, dict)
             hotkeySpec = cmd
@@ -416,7 +496,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     /// After a key is released: apply hotkeys from a reload that arrived
     /// while it was held.
     private func applyPendingHotkeys() {
-        guard !recording, let p = bindings.released() else { return }
+        guard !recording, !hotkeysSuspended, let p = bindings.released() else { return }
         let note = applyHotkeys(p.command, p.dictation)
         log.note("config: " + note)
         panel.show(note, state: note.contains("failed") ? .error : .done)
@@ -490,6 +570,38 @@ final class AppController: NSObject, NSApplicationDelegate {
         historyWindow.show()
     }
 
+    // MARK: Settings
+
+    @objc private func showSettings() {
+        if recording { handle(ptt.cancel()) } // don't record into a settings change
+        if settings == nil {
+            settings = SettingsWindow(store: store, onClose: { [weak self] in self?.settingsClosed() })
+        }
+        // The key recorder must see key presses, so zipsqueal's own hotkeys
+        // step aside while the window is open.
+        if !hotkeysSuspended {
+            hotkeysSuspended = true
+            hotkeys = []
+            ptt.keysReregistered()
+            bindings.didRegister(nil)
+            log.note("hotkeys suspended while Settings is open")
+        }
+        settings?.show(overrides: (hotkeyOverride, dictationOverride))
+    }
+
+    private func settingsClosed() {
+        settings = nil
+        guard hotkeysSuspended else { return }
+        hotkeysSuspended = false
+        // Register whatever the config says now (a save may have changed it).
+        let desired = HotkeyBindings.Pair(command: hotkeyOverride ?? config.commandHotkey,
+                                          dictation: dictationOverride ?? config.dictationHotkey)
+        _ = bindings.released()
+        let note = applyHotkeys(desired.command, desired.dictation)
+        log.note("settings closed: " + note)
+        if note.contains("failed") { panel.show(note, state: .error) }
+    }
+
     /// Opening the app again (Finder, Spotlight, `open`) while it runs
     /// shows About: a way in when the menu bar item is hidden (#19).
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -501,17 +613,18 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     // MARK: utterance
 
-    private func pressed(_ mode: Mode) {
-        guard !recording else { return } // key repeat, or the other key while one is held
+    /// Returns false when the press is refused (nothing recording).
+    private func startRecording(_ mode: Mode) -> Bool {
+        guard !recording else { return false }
         guard transcriber != nil else {
             panel.show("zipsqueal: model not loaded", state: .error)
-            return
+            return false
         }
         refreshTrust() // so the result below can't blame "no focused element" on a missing grant
         guard !busy else {
             panel.show("Busy: still working on the last command. Not listening; press again when this goes away.", state: .refused)
             log.note("press refused: busy")
-            return
+            return false
         }
         // Capture the intended recipient now, before the mic starts: this is
         // where dictation is allowed to go. Synchronous AX reads, bounded by
@@ -520,14 +633,21 @@ final class AppController: NSObject, NSApplicationDelegate {
         let focusedAtPress = front.flatMap { AXElement.app($0.processIdentifier).element(kAXFocusedUIElementAttribute) }
         recording = true
         self.mode = mode
+        recordingIsToggle = (mode == .command ? config.commandMode : config.dictationMode).isToggle
         setBarMark(mode == .command ? "●" : "✎")
         do { try recorder.start() } catch {
             recording = false
             setBarMark("")
             panel.show("Mic: \(error)", state: .error)
-            return
+            return false
         }
-        panel.show(mode == .command ? "Listening for a command…" : "Dictating…", state: .listening)
+        let what = mode == .command ? "Listening for a command…" : "Dictating…"
+        if case let .toggle(max) = mode == .command ? config.commandMode : config.dictationMode {
+            let key = mode == .command ? hotkeySpec : dictationSpec
+            panel.show("\(what)\nPress \(key) again to stop · Esc cancels · stops by itself after \(Int(max)) s", state: .listening)
+        } else {
+            panel.show(what, state: .listening)
+        }
 
         // Walk the front window's AX tree while you talk, so the work is
         // done by the time you let go. `work` is idle here (presses are
@@ -550,11 +670,13 @@ final class AppController: NSObject, NSApplicationDelegate {
             }
             self.snapshot = snap
         }
+        return true
     }
 
-    private func released(_ mode: Mode) {
+    private func finishRecording(_ mode: Mode, timedOut: Bool) {
         guard recording, mode == self.mode, let transcriber else { return }
         recording = false
+        let wasToggle = recordingIsToggle
         // Not inside the Carbon release callback: that would unregister the
         // very hotkey whose event is being handled.
         if bindings.pending != nil { DispatchQueue.main.async { self.applyPendingHotkeys() } }
@@ -563,7 +685,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         let releasedAt = DispatchTime.now()
         let samples = recorder.stop()
         let firstAudio = recorder.firstBufferMs
-        panel.show("Transcribing…", state: .working)
+        panel.show(timedOut ? "Stopped at the time limit. Transcribing…" : "Transcribing…", state: timedOut ? .refused : .working)
+        if timedOut { log.note("toggle recording hit its time limit (\(mode.rawValue))") }
 
         let appNames = Actions.runningApps().compactMap(\.localizedName)
         let cfg = config
@@ -581,9 +704,16 @@ final class AppController: NSObject, NSApplicationDelegate {
             // then tends to invent "Thank you." or "you". Drop recordings
             // that are too short or too quiet to hold speech.
             let gate = AudioGate.check(samples, sampleRate: Recorder.sampleRate)
-            let cmd: Command = gate != .speech ? .empty
+            var cmd: Command = gate != .speech ? .empty
                 : mode == .command ? grammar.parse(text, appNames: appNames, frontApp: snap.app?.localizedName)
                 : CommandParser.dictation(text)
+            // In toggle mode, a recording that is only "cancel" means "throw
+            // this away" (you can't press Esc mid-sentence with your voice).
+            var voiceCancelled = false
+            if wasToggle, gate == .speech, ["cancel", "cancel that"].contains(Normalize.words(text).joined(separator: " ")) {
+                cmd = .empty
+                voiceCancelled = true
+            }
             var r = ActionRecord(time: Date(), transcript: text, command: cmd.logName, result: "")
             r.target = cmd.target
             r.frontApp = snap.app?.localizedName
@@ -592,6 +722,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             r.timings.audioMs = round1(Double(samples.count) / Recorder.sampleRate * 1000)
             r.audioPeakRMS = (AudioGate.peakRMS(samples, sampleRate: Recorder.sampleRate) * 10000).rounded() / 10000
             if gate != .speech { r.result = "skipped: audio \(gate)" }
+            if voiceCancelled { r.result = "skipped: cancelled by voice" }
             r.timings.snapshotMs = round1(snap.elapsedMs)
             r.timings.snapshotElements = snap.nodes.count
             r.timings.refillMs = snap.refillMs.map(round1)

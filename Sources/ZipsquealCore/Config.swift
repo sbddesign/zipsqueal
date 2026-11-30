@@ -9,6 +9,9 @@ public struct Config: Sendable {
 
     public var commandHotkey: HotkeySpec
     public var dictationHotkey: HotkeySpec
+    /// Hold to talk, or press to start / press again to stop.
+    public var commandMode: HotkeyMode = .hold
+    public var dictationMode: HotkeyMode = .hold
     /// Verb phrases (normalized words) per verb, longest first when matched.
     public var verbs: [Verb: [[String]]]
     /// Exact phrases (normalized words) per fixed command.
@@ -133,6 +136,20 @@ public struct Config: Sendable {
         commands: [],
         vocabulary: []
     )
+}
+
+/// How a push-to-talk key behaves.
+public enum HotkeyMode: Equatable, Sendable {
+    /// Record while the key is held.
+    case hold
+    /// Press to start, press again to stop; recording stops by itself after
+    /// `maxSeconds` so the mic can't stay on by accident.
+    case toggle(maxSeconds: Double)
+
+    public static let defaultMaxSeconds = 60.0
+    public static let maxAllowedSeconds = 300.0
+
+    public var isToggle: Bool { if case .toggle = self { true } else { false } }
 }
 
 /// One problem found in a config file. `position` is nil only for errors
@@ -279,11 +296,46 @@ private struct Validator {
         if let h = obj["hotkeys"] {
             if let h = h as? [String: Any] {
                 checkKeys(h, ["command", "dictation"], "hotkeys")
-                for (key, keyPath) in [("command", \Config.commandHotkey), ("dictation", \Config.dictationHotkey)] {
+                let slots: [(String, WritableKeyPath<Config, HotkeySpec>, WritableKeyPath<Config, HotkeyMode>)] = [
+                    ("command", \Config.commandHotkey, \Config.commandMode),
+                    ("dictation", \Config.dictationHotkey, \Config.dictationMode),
+                ]
+                for (key, keyPath, modePath) in slots {
                     guard let raw = h[key] else { continue }
-                    guard let s = raw as? String else { issue("hotkeys.\(key)", "must be a string like \"option+space\""); continue }
+                    let p = "hotkeys.\(key)"
+                    // "option+space" (hold), or { "keys": …, "mode": "hold" | "toggle", "maxSeconds": … }.
+                    var keysText: String?
+                    var keysPath = p
+                    if let s = raw as? String {
+                        keysText = s
+                    } else if let o = raw as? [String: Any] {
+                        checkKeys(o, ["keys", "mode", "maxSeconds"], p)
+                        keysPath = "\(p).keys"
+                        if let s = o["keys"] as? String { keysText = s } else { issue(keysPath, "must be a string like \"option+space\"") }
+                        var mode = HotkeyMode.hold
+                        switch o["mode"] {
+                        case nil, "hold" as String: mode = .hold
+                        case "toggle" as String: mode = .toggle(maxSeconds: HotkeyMode.defaultMaxSeconds)
+                        default: issue("\(p).mode", "must be \"hold\" or \"toggle\"")
+                        }
+                        if let m = o["maxSeconds"] {
+                            let isBool = CFGetTypeID(m as CFTypeRef) == CFBooleanGetTypeID()
+                            if case .toggle = mode, !isBool, let n = (m as? NSNumber)?.doubleValue, n >= 1, n <= HotkeyMode.maxAllowedSeconds {
+                                mode = .toggle(maxSeconds: n)
+                            } else if case .hold = mode {
+                                issue("\(p).maxSeconds", "only applies to \"mode\": \"toggle\"")
+                            } else {
+                                issue("\(p).maxSeconds", "must be a number of seconds from 1 to \(Int(HotkeyMode.maxAllowedSeconds))")
+                            }
+                        }
+                        c[keyPath: modePath] = mode
+                    } else {
+                        issue(p, "must be a key string like \"option+space\", or { \"keys\": …, \"mode\": \"hold\" | \"toggle\" }")
+                        continue
+                    }
+                    guard let s = keysText else { continue }
                     do { c[keyPath: keyPath] = try HotkeySpec.parse(s) } catch {
-                        issue("hotkeys.\(key)", "\"\(s)\" is not a hotkey (\(error)); it needs a modifier and one key")
+                        issue(keysPath, "\"\(s)\" is not a hotkey (\(error)); it needs a modifier and one key")
                     }
                 }
                 if c.commandHotkey.keyCode == c.dictationHotkey.keyCode, c.commandHotkey.modifiers == c.dictationHotkey.modifiers {

@@ -55,6 +55,29 @@ public struct HotkeySpec: Equatable, Sendable, CustomStringConvertible {
         }
     }
 
+    /// The spec for a key press seen by the Settings key recorder. Nil for
+    /// keys zipsqueal can't name, or without a modifier (a bare key would
+    /// swallow normal typing).
+    public static func recorded(keyCode: UInt32, command: Bool, shift: Bool, option: Bool, control: Bool) -> HotkeySpec? {
+        guard let name = keyName[keyCode] else { return nil }
+        var mods: UInt32 = 0
+        var parts: [String] = []
+        if control { mods |= controlKey; parts.append("ctrl") }
+        if option { mods |= optionKey; parts.append("option") }
+        if shift { mods |= shiftKey; parts.append("shift") }
+        if command { mods |= cmdKey; parts.append("cmd") }
+        guard mods != 0 else { return nil }
+        return HotkeySpec(keyCode: keyCode, modifiers: mods, description: (parts + [name]).joined(separator: "+"))
+    }
+
+    /// One canonical name per key code, for writing specs back out.
+    static let keyName: [UInt32: String] = {
+        var m: [UInt32: String] = [:]
+        let preferred = ["space", "return", "tab", "escape", "delete", "forwarddelete", "grave"]
+        for (name, code) in keyCodes where m[code] == nil || preferred.contains(name) { m[code] = name }
+        return m
+    }()
+
     /// Requires at least one modifier: a bare key would swallow normal typing.
     public static func parse(_ spec: String) throws -> HotkeySpec {
         var mods: UInt32 = 0

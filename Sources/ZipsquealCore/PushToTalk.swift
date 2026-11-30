@@ -1,0 +1,108 @@
+import Foundation
+
+/// Push-to-talk state for the two keys, in hold or toggle mode. Pure: the
+/// app feeds it key events, a clock and failures, and does what each
+/// `Effect` says (start or stop the mic, process or discard the audio,
+/// register the bare Esc key while a toggle recording runs).
+public struct PushToTalk: Equatable, Sendable {
+    public enum Key: Equatable, Sendable { case command, dictation }
+
+    public enum State: Equatable, Sendable {
+        case idle
+        /// Recording while `key` is held.
+        case holding(Key)
+        /// Recording since `since` (seconds), until `key` is pressed again,
+        /// cancelled, or `maxSeconds` pass.
+        case toggled(Key, since: Double, maxSeconds: Double)
+    }
+
+    public enum Effect: Equatable, Sendable {
+        case none
+        /// Start recording for `key`.
+        case start(Key)
+        /// Stop and process what was recorded. `timedOut` when the toggle cap ended it.
+        case finish(Key, timedOut: Bool)
+        /// Stop and throw the recording away (Esc / "cancel" in toggle mode).
+        case discard(Key)
+    }
+
+    public private(set) var state: State = .idle
+    /// Modes for the next recording. A change while recording applies after it.
+    public var modes: [Key: HotkeyMode]
+    /// Keys physically down, so key repeat and a still-held key never count
+    /// as a second press.
+    private var down: Set<Key> = []
+
+    public init(command: HotkeyMode = .hold, dictation: HotkeyMode = .hold) {
+        modes = [.command: command, .dictation: dictation]
+    }
+
+    public var isRecording: Bool { state != .idle }
+    public var recordingKey: Key? {
+        switch state {
+        case .idle: nil
+        case let .holding(k), let .toggled(k, _, _): k
+        }
+    }
+
+    /// The bare Esc key is grabbed only while a toggle recording runs, so it
+    /// can cancel it; in every other state Esc belongs to the apps.
+    public var wantsEscape: Bool { if case .toggled = state { true } else { false } }
+
+    public mutating func keyDown(_ k: Key, now: Double) -> Effect {
+        guard !down.contains(k) else { return .none } // key repeat
+        down.insert(k)
+        switch state {
+        case .idle:
+            switch modes[k] ?? .hold {
+            case .hold: state = .holding(k)
+            case let .toggle(max): state = .toggled(k, since: now, maxSeconds: max)
+            }
+            return .start(k)
+        case let .toggled(rk, _, _) where rk == k:
+            state = .idle
+            return .finish(k, timedOut: false)
+        default:
+            return .none // the other key while recording: ignored
+        }
+    }
+
+    public mutating func keyUp(_ k: Key) -> Effect {
+        down.remove(k)
+        if case let .holding(rk) = state, rk == k {
+            state = .idle
+            return .finish(k, timedOut: false)
+        }
+        return .none
+    }
+
+    /// Call periodically (and before acting on audio) to enforce the cap.
+    public mutating func tick(now: Double) -> Effect {
+        if case let .toggled(k, since, max) = state, now - since >= max {
+            state = .idle
+            return .finish(k, timedOut: true)
+        }
+        return .none
+    }
+
+    /// Esc key or "cancel" while a toggle recording runs.
+    public mutating func cancel() -> Effect {
+        if case let .toggled(k, _, _) = state {
+            state = .idle
+            return .discard(k)
+        }
+        return .none
+    }
+
+    /// The hotkeys were re-registered (config reload, Settings): a release
+    /// for a key held across that will never arrive, so forget which keys
+    /// are down. Otherwise the next press would look like key repeat.
+    public mutating func keysReregistered() {
+        down.removeAll()
+    }
+
+    /// The mic failed to start, or recording broke: back to idle, nothing to process.
+    public mutating func failed() {
+        state = .idle
+    }
+}

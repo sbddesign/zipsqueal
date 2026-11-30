@@ -123,6 +123,17 @@ Config file (about 5 min). The binary is `build/Zipsqueal.app/Contents/MacOS/zip
 | C6 | break the file (delete a `"`), save | the readout shows `config.json: <line>:<col> …` and commands keep working as before |
 | C7 | fix it and save | `config reloaded` |
 
+Settings and toggle mode (about 5 min):
+
+| # | Do | Expect |
+|---|---|---|
+| T1 | menu bar › **Settings…** | a window with both keys. Holding Option+Space does nothing while it's open |
+| T2 | click the dictation key field, press a new combination, set it to "Press to start, press again to stop", Save, close | `config check` passes, and config.json shows `"dictation": { "keys": …, "mode": "toggle", "maxSeconds": 60 }` with your other settings still there |
+| T3 | press the dictation key once (don't hold), say a sentence, press it again | the sentence is typed. The readout said "Press … again to stop" while it listened |
+| T4 | press the dictation key once, then press **Esc** | "Cancelled: recording discarded", and nothing is typed. Esc works normally in apps again afterwards |
+| T5 | set "max" to 5 s, start a toggle recording and wait | after 5 s: "Stopped at the time limit", then it transcribes |
+| T6 | open Settings, edit config.json in a text editor and save, then press Save in Settings | an alert says the file changed, and your editor's change is still in the file |
+
 Two safety checks. Run them once, in any app with text fields. Use something disposable, like two new TextEdit documents side by side:
 
 | # | Do | Expect |
