@@ -149,6 +149,24 @@ final class FocusStepperTests: XCTestCase {
         XCTAssertEqual(out.report.stopReason, "another window is in front")
     }
 
+    // Review of 2912023: the window handed to the stepper is the one read at
+    // key press, not the snapshot's (which can fall back or be re-sampled).
+    func testPressInAThenSnapshotOfBSendsNothing() {
+        let app = FakeFocusApp()
+        app.window = "B"                // what a later snapshot/refill would see
+        let out = FocusStepper.run(app, pid: 10, window: "A", forward: true, count: 3) // press-time window
+        XCTAssertTrue(app.sent.isEmpty)
+        XCTAssertEqual(out.report.stopReason, "another window is in front")
+    }
+
+    func testUnreadablePressWindowWithAValidSnapshotSendsNothing() {
+        let app = FakeFocusApp()
+        app.window = "W"                // the snapshot found a window later
+        let out = FocusStepper.run(app, pid: 10, window: nil, forward: true, count: 3) // unreadable at press
+        XCTAssertTrue(app.sent.isEmpty)
+        XCTAssertEqual(out.report.stopReason, "the window at key press is unknown")
+    }
+
     func testUnknownWindowSendsNothing() {
         let app = FakeFocusApp()
         app.window = nil // unreadable now…

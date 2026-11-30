@@ -634,6 +634,9 @@ final class AppController: NSObject, NSApplicationDelegate {
         // the 1 s messaging timeout.
         let front = Actions.focusedApp()
         let focusedAtPress = front.flatMap { AXElement.app($0.processIdentifier).element(kAXFocusedUIElementAttribute) }
+        // The window too, read now, never substituted: the tree walk below
+        // may fall back to another window or re-sample during the refill.
+        let windowAtPress = front.flatMap { AXElement.app($0.processIdentifier).element(kAXFocusedWindowAttribute) }
         recording = true
         self.mode = mode
         recordingIsToggle = (mode == .command ? config.commandMode : config.dictationMode).isToggle
@@ -671,6 +674,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                 snap = result.last
                 snap.refillMs = ms(since: start)
             }
+            snap.windowAtPress = windowAtPress // whatever the walk used, keys check this
             self.snapshot = snap
         }
         return true
