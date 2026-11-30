@@ -173,3 +173,34 @@ final class HandsFreeEngineTests: XCTestCase {
         XCTAssertEqual(ev.filter { $0.1 == .idle }.count, 1)
     }
 }
+
+final class FocusTimelineTests: XCTestCase {
+    typealias T = FocusTimeline<String>
+    private func o(_ s: Int, _ cap: Double, _ read: Double, _ v: String) -> T.Observation { .init(sample: s, capturedMs: cap, readStartMs: read, value: v) }
+
+    func testPromptReadIsTheTarget() {
+        let log = [o(1600, 100, 102, "A"), o(3200, 200, 203, "A"), o(4800, 300, 301, "B")]
+        XCTAssertEqual(T.target(at: 2000, in: log), .found("A"), "the read for the chunk that delivered the onset")
+        XCTAssertEqual(T.target(at: 4000, in: log), .found("B"))
+    }
+
+    // #41 review: the reader stalls while field A is active; the person
+    // switches to B before it resumes. The late read sees B: refuse.
+    func testStalledReaderAfterAFieldSwitchIsRefused() {
+        let log = [o(1600, 100, 101, "A"), o(3200, 200, 900, "B")]
+        XCTAssertEqual(T.target(at: 2000, in: log), .late)
+        XCTAssertEqual(T.target(at: 1000, in: log), .found("A"), "earlier audio keeps its prompt read")
+    }
+
+    func testNoReadYetIsMissing() {
+        XCTAssertEqual(T.target(at: 5000, in: [o(1600, 100, 101, "A")]), .missing)
+        XCTAssertEqual(T.target(at: 0, in: []), .missing)
+    }
+
+    // #41 review: an old session's result arriving right after a restart.
+    func testStaleResultDoesNotCoverANewSession() {
+        XCTAssertEqual(SessionResultDisplay.decide(ownSessionOpen: false, anotherSessionOpen: true), .suppress)
+        XCTAssertEqual(SessionResultDisplay.decide(ownSessionOpen: true, anotherSessionOpen: false), .withListening)
+        XCTAssertEqual(SessionResultDisplay.decide(ownSessionOpen: false, anotherSessionOpen: false), .plain)
+    }
+}

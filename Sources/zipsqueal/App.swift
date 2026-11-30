@@ -832,11 +832,16 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     /// A sample of where keyboard focus was when a stretch of audio arrived:
     /// `sample` is how many session samples had arrived by then.
-    struct FocusSample {
-        let sample: Int
+    final class FocusSample: Equatable {
         let app: NSRunningApplication?
         let focus: FocusRead<AXElement>?
         let window: AXElement?
+        init(app: NSRunningApplication?, focus: FocusRead<AXElement>?, window: AXElement?) {
+            self.app = app
+            self.focus = focus
+            self.window = window
+        }
+        static func == (a: FocusSample, b: FocusSample) -> Bool { a === b }
     }
 
     /// The open session. `sessionQueue` owns the audio, the engine and the
@@ -852,29 +857,30 @@ final class AppController: NSObject, NSApplicationDelegate {
         var receivedOnMain = 0
         /// The held command and its transcript, while `engine.held` is set.
         var heldCmd: (cmd: Command, text: String, start: Int, end: Int)?
-        /// Where the current phrase's speech began (from `focusLog`).
+        /// Where the current phrase's speech began (from `focusLog`); nil
+        /// with `targetProblem` when that can't be known.
         var target: FocusSample?
+        var targetProblem = ""
         let mode: Mode
         private let lock = NSLock()
         private var _ended = false
-        private var focusLog: [FocusSample] = []
+        private var focusLog: [FocusTimeline<FocusSample>.Observation] = []
         /// Set at once on any end (key, Esc, cap, Settings), from any thread:
         /// nothing queued behind it may act (#41 review).
         var ended: Bool { lock.withLock { _ended } }
         func end() { lock.withLock { _ended = true } }
         init(mode: Mode, engine: HandsFreeEngine) { self.mode = mode; self.engine = engine }
 
-        func recordFocus(_ s: FocusSample) {
+        func recordFocus(_ s: FocusTimeline<FocusSample>.Observation) {
             lock.withLock {
                 focusLog.append(s)
                 if focusLog.count > 700 { focusLog.removeFirst(focusLog.count - 700) } // ~70 s at 10/s
             }
         }
-        /// The focus read taken when the audio holding `sample` arrived: the
-        /// first read at or after it (it was read on the pump that delivered
-        /// that audio, before any later field switch). Nil if none.
-        func focus(at sample: Int) -> FocusSample? {
-            lock.withLock { focusLog.first { $0.sample >= sample } }
+        /// The focus read for the chunk that delivered `sample`, if it was
+        /// read promptly enough to vouch for that audio.
+        func focus(at sample: Int) -> FocusTimeline<FocusSample>.Target {
+            lock.withLock { FocusTimeline.target(at: sample, in: focusLog) }
         }
     }
     private var session: SessionState?
@@ -958,12 +964,16 @@ final class AppController: NSObject, NSApplicationDelegate {
         guard !fresh.isEmpty else { return }
         st.receivedOnMain += fresh.count
         let mark = st.receivedOnMain
+        let captured = Double(monotonicMs())
         focusQueue.async {
             guard !st.ended else { return }
+            // When the read starts decides whether it can vouch for this audio.
+            let started = Double(monotonicMs())
             let app = Actions.focusedApp()
             let ax = app.map { AXElement.app($0.processIdentifier) }
-            st.recordFocus(FocusSample(sample: mark, app: app, focus: ax.map { $0.focusRead(pressTime: true) },
-                                       window: ax?.element(kAXFocusedWindowAttribute)))
+            let s = FocusSample(app: app, focus: ax.map { $0.focusRead(pressTime: true) },
+                                window: ax?.element(kAXFocusedWindowAttribute))
+            st.recordFocus(.init(sample: mark, capturedMs: captured, readStartMs: started, value: s))
         }
         let cfg = config
         sessionQueue.async { [weak self] in
@@ -1005,11 +1015,15 @@ final class AppController: NSObject, NSApplicationDelegate {
                 // Wait (briefly) for the focus read of the pump that delivered this audio.
                 let sample = frame * PhraseSegmenter.frameSamples
                 var t = st.focus(at: sample)
-                for _ in 0..<20 where t == nil && !st.ended {
+                for _ in 0..<20 where t == .missing && !st.ended {
                     Thread.sleep(forTimeInterval: 0.05)
                     t = st.focus(at: sample)
                 }
-                st.target = t
+                switch t {
+                case let .found(s): st.target = s; st.targetProblem = ""
+                case .late: st.target = nil; st.targetProblem = "focus was read too late to be sure where it was when this was said"
+                case .missing: st.target = nil; st.targetProblem = "couldn't tell what had focus when this was said"
+                }
             }
         case .releaseHold:
             guard let h = st.heldCmd else { return }
@@ -1070,7 +1084,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             return
         case .ignore, .hold: return
         }
-        let target = st.target
+        let target = st.target, problem = st.targetProblem
         let rev = configRevision
         work.sync {
             guard !st.ended else { return }
@@ -1098,15 +1112,18 @@ final class AppController: NSObject, NSApplicationDelegate {
                 r.timings.releaseToActionMs = round1(ms(since: t0))
             } else {
                 // No focus read for when this was spoken: don't guess a target.
-                r.result = "cancelled: couldn't tell what had focus when this was said; nothing done"
+                r.result = "cancelled: \(problem.isEmpty ? "couldn't tell what had focus when this was said" : problem); nothing done"
             }
             let mode = st.mode
             DispatchQueue.main.async {
                 self.log.write(self.history.limit == 0 ? r.redactedForLog() : r)
                 if let e = HistoryEntry.from(r, mode: cmd.logName == "dictation" ? "dictation" : mode.rawValue) { self.history.append(e) }
                 let out = Readout.render(r, voiceThreshold: cfg.voiceThreshold)
-                // The mic is still on: say so under every result.
-                self.panel.show(out.text + (self.session === st ? "\n\(Self.sessionListening)" : ""), state: out.state)
+                switch SessionResultDisplay.decide(ownSessionOpen: self.session === st, anotherSessionOpen: self.session != nil && self.session !== st) {
+                case .withListening: self.panel.show(out.text + "\n\(Self.sessionListening)", state: out.state) // the mic is still on
+                case .plain: self.panel.show(out.text, state: out.state)
+                case .suppress: break // logged above; a newer session's listening line stays
+                }
             }
         }
     }

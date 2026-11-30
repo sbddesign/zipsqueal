@@ -260,3 +260,58 @@ public struct HandsFreeEngine: Equatable, Sendable {
         return out
     }
 }
+
+/// Where focus was when each stretch of session audio arrived (#41 review).
+/// The pump records, per chunk, how many samples had arrived and when; a
+/// separate reader then reads focus and records when its read started. A
+/// read that started late may already see a field the person switched to
+/// after speaking, so it can't vouch for that audio.
+public struct FocusTimeline<E: Equatable> {
+    public struct Observation: Equatable {
+        /// Samples received when the chunk was captured.
+        public var sample: Int
+        /// Monotonic ms when the chunk was captured, and when the focus read began.
+        public var capturedMs: Double
+        public var readStartMs: Double
+        public var value: E
+        public init(sample: Int, capturedMs: Double, readStartMs: Double, value: E) {
+            self.sample = sample
+            self.capturedMs = capturedMs
+            self.readStartMs = readStartMs
+            self.value = value
+        }
+    }
+
+    /// Longest a read may start after its chunk was captured and still count.
+    public static var maxDelayMs: Double { 150 }
+
+    public enum Target: Equatable {
+        case found(E)
+        /// The read for this audio started too late: focus may have moved.
+        case late
+        /// No read covers this audio (yet, or it failed).
+        case missing
+    }
+
+    /// The target for speech starting at `sample`: the read taken for the
+    /// chunk that delivered it, if that read was prompt.
+    public static func target(at sample: Int, in log: [Observation]) -> Target {
+        guard let o = log.first(where: { $0.sample >= sample }) else { return .missing }
+        return o.readStartMs - o.capturedMs <= maxDelayMs ? .found(o.value) : .late
+    }
+}
+
+/// Whether a phrase result reaches the readout (#41 review): a stopped
+/// session's late result must not cover a new session's listening line.
+public enum SessionResultDisplay: Equatable, Sendable {
+    /// Its session is still open: show it, with the listening line.
+    case withListening
+    /// No session is open: show it as a plain result.
+    case plain
+    /// Another session is open now: log it, don't show it.
+    case suppress
+
+    public static func decide(ownSessionOpen: Bool, anotherSessionOpen: Bool) -> Self {
+        ownSessionOpen ? .withListening : anotherSessionOpen ? .suppress : .plain
+    }
+}
