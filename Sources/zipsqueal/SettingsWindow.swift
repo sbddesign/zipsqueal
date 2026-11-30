@@ -32,11 +32,12 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         init(title: String, keys: HotkeySpec) {
             self.title = title
             self.keys = keys
-            modePopup.addItems(withTitles: ["Hold to talk", "Press to start, press again to stop"])
+            modePopup.addItems(withTitles: ["Hold to talk", "Press to start, press again to stop", "Hands-free: press to start a listening session"])
         }
 
         var mode: HotkeyMode? {
             if modePopup.indexOfSelectedItem == 0 { return .hold }
+            if modePopup.indexOfSelectedItem == 2 { return .session }
             guard let n = Double(seconds.stringValue.trimmingCharacters(in: .whitespaces)),
                   n >= 1, n <= HotkeyMode.maxAllowedSeconds else { return nil }
             return .toggle(maxSeconds: n)
@@ -52,6 +53,9 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             case let .toggle(max):
                 modePopup.selectItem(at: 1)
                 seconds.stringValue = max.rounded() == max ? String(Int(max)) : String(max)
+            case .session:
+                modePopup.selectItem(at: 2)
+                seconds.stringValue = String(Int(HotkeyMode.defaultMaxSeconds))
             }
             updateEnabled()
         }

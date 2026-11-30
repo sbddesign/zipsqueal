@@ -127,4 +127,33 @@ final class PushToTalkTests: XCTestCase {
         XCTAssertEqual(p.keyUp(.dictation), .none)
         XCTAssertTrue(p.isRecording)
     }
+
+    // #31 hands-free sessions.
+    func testSessionOpensAndClosesOnTheKey() {
+        var p = PushToTalk(command: .session)
+        XCTAssertEqual(p.keyDown(.command, now: 0), .startSession(.command))
+        XCTAssertEqual(p.keyDown(.command, now: 0.05), .none, "key repeat")
+        XCTAssertEqual(p.keyUp(.command), .none, "releasing doesn't end a session")
+        XCTAssertTrue(p.inSession)
+        XCTAssertTrue(p.wantsEscape, "Esc ends it")
+        XCTAssertFalse(p.wantsTick, "no toggle cap: sessions end on silence")
+        XCTAssertEqual(p.keyDown(.dictation, now: 1), .none, "the other key is ignored")
+        XCTAssertEqual(p.keyUp(.dictation), .none)
+        XCTAssertEqual(p.keyDown(.command, now: 9), .endSession(.command))
+        XCTAssertFalse(p.isRecording)
+    }
+
+    func testSessionEndsOnEscAbortAndByItself() {
+        var p = PushToTalk(command: .session)
+        _ = p.keyDown(.command, now: 0)
+        XCTAssertEqual(p.cancel(), .endSession(.command))
+        _ = p.keyUp(.command); _ = p.keyDown(.command, now: 1)
+        XCTAssertEqual(p.abort(), .endSession(.command), "Settings opening ends it, keeping what was done")
+        _ = p.keyUp(.command); _ = p.keyDown(.command, now: 2)
+        p.sessionEnded() // 20 s of silence or "stop listening"
+        XCTAssertFalse(p.inSession)
+        _ = p.keyUp(.command)
+        XCTAssertEqual(p.keyDown(.command, now: 3), .startSession(.command), "the next press opens a new one")
+        XCTAssertEqual(p.tick(now: 1000), .none)
+    }
 }

@@ -17,6 +17,7 @@ public enum ConfigEditor {
         var json: [String: Any] {
             switch mode {
             case .hold: ["keys": keys.description, "mode": "hold"]
+            case .session: ["keys": keys.description, "mode": "session"]
             case let .toggle(max): ["keys": keys.description, "mode": "toggle", "maxSeconds": max.rounded() == max ? Int(max) as Any : max as Any]
             }
         }

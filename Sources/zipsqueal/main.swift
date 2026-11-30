@@ -28,6 +28,10 @@ usage:
       second, and summarizes how voiceThreshold would treat each part.
       Saves only the scores (~/Library/Logs/zipsqueal/vad-calibration-*.jsonl),
       never audio. --file scores a recording instead of the mic.
+  zipsqueal session-sim <audio-file>
+      Run a recording through the hands-free pipeline as if it were the mic
+      (voice detector, pauses, whisper, hold-and-merge) and print what each
+      phrase would do. Runs nothing.
   zipsqueal transcribe <audio-file> [--no-prompt]
       Transcribe a file with the local model and time it (no mic, no AX).
   zipsqueal parse <text>
@@ -97,6 +101,11 @@ case "vad-calibrate":
     o.file = takeValue("--file")
     guard args.isEmpty else { fail("unknown arguments: \(args)\n\n\(usage)") }
     exit(Calibrate.run(o))
+
+case "session-sim":
+    args.removeFirst()
+    guard args.count == 1 else { fail(usage) }
+    exit(SessionSim.run(path: args[0]))
 
 case "transcribe":
     args.removeFirst()

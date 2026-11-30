@@ -45,6 +45,23 @@ final class VoiceDetector: @unchecked Sendable {
         }
     }
 
+    /// Streaming (#31 hands-free): probabilities for the next chunk of a
+    /// continuous stream, keeping the detector's state between calls. Call
+    /// `resetStream()` when a session starts. Chunks should be whole
+    /// 512-sample frames.
+    func stream(_ chunk: [Float]) -> [Float] {
+        queue.sync {
+            guard !chunk.isEmpty else { return [] }
+            let ok = chunk.withUnsafeBufferPointer { whisper_vad_detect_speech_no_reset(ctx, $0.baseAddress, Int32($0.count)) }
+            guard ok else { return [] }
+            let n = Int(whisper_vad_n_probs(ctx))
+            guard n > 0, let p = whisper_vad_probs(ctx) else { return [] }
+            return Array(UnsafeBufferPointer(start: p, count: n))
+        }
+    }
+
+    func resetStream() { queue.sync { whisper_vad_reset_state(ctx) } }
+
     /// The recording's score for the push-to-talk gate. Nil if the
     /// detector failed, so the energy gate decides alone.
     func score(_ samples: [Float]) -> AudioGate.VoiceScore? {

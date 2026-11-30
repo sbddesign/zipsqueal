@@ -14,6 +14,8 @@ public struct PushToTalk: Equatable, Sendable {
         /// Recording since `since` (seconds), until `key` is pressed again,
         /// cancelled, or `maxSeconds` pass.
         case toggled(Key, since: Double, maxSeconds: Double)
+        /// A hands-free session (#31) opened by `key`.
+        case session(Key)
     }
 
     public enum Effect: Equatable, Sendable {
@@ -24,6 +26,11 @@ public struct PushToTalk: Equatable, Sendable {
         case finish(Key, timedOut: Bool)
         /// Stop and throw the recording away (Esc / "cancel" in toggle mode).
         case discard(Key)
+        /// Open a hands-free session for `key`.
+        case startSession(Key)
+        /// Close it: the key again, Esc, or the keys going away. Phrases
+        /// already handled stay done; a phrase still being spoken is dropped.
+        case endSession(Key)
     }
 
     public private(set) var state: State = .idle
@@ -41,13 +48,21 @@ public struct PushToTalk: Equatable, Sendable {
     public var recordingKey: Key? {
         switch state {
         case .idle: nil
-        case let .holding(k), let .toggled(k, _, _): k
+        case let .holding(k), let .toggled(k, _, _), let .session(k): k
         }
     }
 
     /// The bare Esc key is grabbed only while a toggle recording runs, so it
     /// can cancel it; in every other state Esc belongs to the apps.
-    public var wantsEscape: Bool { if case .toggled = state { true } else { false } }
+    public var wantsEscape: Bool {
+        switch state {
+        case .toggled, .session: true
+        default: false
+        }
+    }
+    /// The toggle length cap applies (sessions end on silence instead).
+    public var wantsTick: Bool { if case .toggled = state { true } else { false } }
+    public var inSession: Bool { if case .session = state { true } else { false } }
 
     public mutating func keyDown(_ k: Key, now: Double) -> Effect {
         guard !down.contains(k) else { return .none } // key repeat
@@ -57,8 +72,14 @@ public struct PushToTalk: Equatable, Sendable {
             switch modes[k] ?? .hold {
             case .hold: state = .holding(k)
             case let .toggle(max): state = .toggled(k, since: now, maxSeconds: max)
+            case .session:
+                state = .session(k)
+                return .startSession(k)
             }
             return .start(k)
+        case let .session(rk) where rk == k:
+            state = .idle
+            return .endSession(k)
         case let .toggled(rk, _, _) where rk == k:
             state = .idle
             return .finish(k, timedOut: false)
@@ -87,11 +108,16 @@ public struct PushToTalk: Equatable, Sendable {
 
     /// Esc key or "cancel" while a toggle recording runs.
     public mutating func cancel() -> Effect {
-        if case let .toggled(k, _, _) = state {
+        switch state {
+        case let .toggled(k, _, _):
             state = .idle
             return .discard(k)
+        case let .session(k):
+            state = .idle
+            return .endSession(k)
+        default:
+            return .none
         }
-        return .none
     }
 
     /// Stop whatever is recording, hold or toggle, and keep nothing. Used
@@ -99,8 +125,9 @@ public struct PushToTalk: Equatable, Sendable {
     /// held key's release would never arrive to stop a hold recording.
     public mutating func abort() -> Effect {
         guard let k = recordingKey else { return .none }
+        let wasSession = inSession
         state = .idle
-        return .discard(k)
+        return wasSession ? .endSession(k) : .discard(k)
     }
 
     /// The hotkeys were re-registered (config reload, Settings): a release
@@ -108,6 +135,11 @@ public struct PushToTalk: Equatable, Sendable {
     /// are down. Otherwise the next press would look like key repeat.
     public mutating func keysReregistered() {
         down.removeAll()
+    }
+
+    /// The session ended by itself (20 s of silence, "stop listening").
+    public mutating func sessionEnded() {
+        if inSession { state = .idle }
     }
 
     /// The mic failed to start, or recording broke: back to idle, nothing to process.

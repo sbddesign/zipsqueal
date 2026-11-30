@@ -178,6 +178,10 @@ public enum HotkeyMode: Equatable, Sendable {
     /// Press to start, press again to stop; recording stops by itself after
     /// `maxSeconds` so the mic can't stay on by accident.
     case toggle(maxSeconds: Double)
+    /// Hands-free (#31): press to open a listening session; phrases run
+    /// as commands or are typed, split at pauses. Ends on 20 s of silence,
+    /// the key again, Esc, or "stop listening".
+    case session
 
     public static let defaultMaxSeconds = 60.0
     public static let maxAllowedSeconds = 300.0
@@ -350,13 +354,14 @@ private struct Validator {
                         switch o["mode"] {
                         case nil, "hold" as String: mode = .hold
                         case "toggle" as String: mode = .toggle(maxSeconds: HotkeyMode.defaultMaxSeconds)
-                        default: issue("\(p).mode", "must be \"hold\" or \"toggle\"")
+                        case "session" as String: mode = .session
+                        default: issue("\(p).mode", "must be \"hold\", \"toggle\" or \"session\"")
                         }
                         if let m = o["maxSeconds"] {
                             let isBool = CFGetTypeID(m as CFTypeRef) == CFBooleanGetTypeID()
                             if case .toggle = mode, !isBool, let n = (m as? NSNumber)?.doubleValue, n >= 1, n <= HotkeyMode.maxAllowedSeconds {
                                 mode = .toggle(maxSeconds: n)
-                            } else if case .hold = mode {
+                            } else if !mode.isToggle {
                                 issue("\(p).maxSeconds", "only applies to \"mode\": \"toggle\"")
                             } else {
                                 issue("\(p).maxSeconds", "must be a number of seconds from 1 to \(Int(HotkeyMode.maxAllowedSeconds))")
@@ -364,7 +369,7 @@ private struct Validator {
                         }
                         c[keyPath: modePath] = mode
                     } else {
-                        issue(p, "must be a key string like \"option+space\", or { \"keys\": …, \"mode\": \"hold\" | \"toggle\" }")
+                        issue(p, "must be a key string like \"option+space\", or { \"keys\": …, \"mode\": \"hold\" | \"toggle\" | \"session\" }")
                         continue
                     }
                     guard let s = keysText else { continue }
