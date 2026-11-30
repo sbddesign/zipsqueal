@@ -44,63 +44,112 @@
     <div class="laptop">
       <div class="lid">
         <div class="screen" aria-hidden="true">
-          <div class="menubar">
-            <b>●</b><span class="mb-app">Signal</span>
-            <span class="mb-right"><img src="assets/menubar.svg" width="12" height="12" alt="">Mon 11:13</span>
-          </div>
-
-          <!-- Signal lookalike -->
-          <div class="win w-signal front" data-win="signal">
-            <div class="tb"><i></i><i></i><i></i><span>Signal</span></div>
-            <div class="body chat">
-              <ul class="side">
-                <li class="on"><em>S</em>Sam</li><li><em>R</em>Rae</li><li><em>B</em>BitLab</li>
-              </ul>
-              <div class="thread">
-                <p class="msg in">Lunch at 1?</p>
-                <p class="msg out">Yes, see you there</p>
-                <p class="msg in new" data-reveal="sig-new">New zipsqueal build is up. Did you try it?</p>
-              </div>
+          <!-- A real-size 1280x800 desktop, scaled to fit the screen. -->
+          <div class="desk">
+            <div class="menubar">
+              <span class="mb-logo"></span>
+              <b class="mb-app">Signal</b><span>File</span><span>Edit</span><span>View</span><span>Window</span><span>Help</span>
+              <span class="mb-right"><img src="assets/menubar.svg" width="16" height="16" alt=""><i class="mb-wifi"></i><i class="mb-batt"></i><span>Mon 30 Nov 11:13</span></span>
             </div>
-          </div>
 
-          <!-- Hermes lookalike -->
-          <div class="win w-hermes" data-win="hermes">
-            <div class="tb"><i></i><i></i><i></i><span>Hermes</span></div>
-            <div class="body agent">
-              <div class="thread">
-                <p class="msg agent-msg">Morning. Anything on your mind?</p>
-                <p class="msg out" data-reveal="her-sent">Sam says the new build is out. What changed?</p>
-                <p class="msg agent-msg" data-reveal="her-reply">A new look for Settings, History and the readout. The notes are in your vault.</p>
+            <!-- Obsidian lookalike (dark) -->
+            <div class="win w-obsidian" data-win="obsidian">
+              <div class="ob-ribbon"><i></i><i></i><i></i><i></i></div>
+              <div class="ob-files">
+                <div class="ob-head"><i class="tl r"></i><i class="tl y"></i><i class="tl g"></i></div>
+                <p class="ob-vault">Notes</p>
+                <ul>
+                  <li class="dir">Daily</li>
+                  <li class="dir open">Projects</li>
+                  <li class="dir open in1">zipsqueal</li>
+                  <li class="in2 rn" data-press="obs-link">Release notes</li>
+                  <li class="in2">Roadmap</li>
+                  <li class="in2">Hands-free ideas</li>
+                  <li class="dir">Reading</li>
+                  <li class="on" data-file="ideas">Ideas</li>
+                  <li>Inbox</li>
+                </ul>
               </div>
-              <div class="compose"><span class="field" data-type="her-field"></span><span class="send" data-press="her-send">Send</span></div>
-            </div>
-          </div>
-
-          <!-- Obsidian lookalike -->
-          <div class="win w-obsidian" data-win="obsidian">
-            <div class="tb"><i></i><i></i><i></i><span>Obsidian</span></div>
-            <div class="body notes">
-              <ul class="tree">
-                <li>Daily notes</li><li>Ideas</li><li class="rn" data-press="obs-link">Release notes</li><li>Reading</li>
-              </ul>
-              <div class="note">
-                <div class="page" data-page="ideas"><h4>Ideas</h4><p class="ln"></p><p class="ln s"></p><p class="ln"></p></div>
-                <div class="page" data-page="release" hidden>
-                  <h4>zipsqueal 0.4</h4>
-                  <p>New look for Settings, History and the readout.</p>
-                  <p>Voice detector drops typing and fan noise.</p>
-                  <p>“next” works on GitHub and Buzz.</p>
+              <div class="ob-main">
+                <div class="ob-tabs"><span class="tab on" data-tab>Ideas</span></div>
+                <div class="ob-note" data-page="ideas">
+                  <h2>Ideas</h2>
+                  <p>Things to try this month.</p>
+                  <ul><li>Make the Z mark move on the website</li><li>Hands-free mode: one press, many commands</li><li>Number hints for menus</li></ul>
                 </div>
+                <div class="ob-note" data-page="release" hidden>
+                  <p class="ob-crumb">Projects / zipsqueal</p>
+                  <h2>Release notes</h2>
+                  <h3>0.4</h3>
+                  <ul>
+                    <li>New look for Settings, History and the readout</li>
+                    <li>A voice detector drops typing, breathing and fan noise before whisper</li>
+                    <li><code>next</code> works on GitHub and in Buzz</li>
+                    <li><code>pick</code> accepts names: “pick Infinite Video”</li>
+                  </ul>
+                  <h3>0.3</h3>
+                  <ul><li>History window with Copy</li><li>Settings for both keys</li></ul>
+                </div>
+                <div class="ob-status">143 words · 812 characters</div>
               </div>
             </div>
-          </div>
 
-          <!-- zipsqueal readout -->
-          <div class="readout" data-state="idle">
-            <p class="cap"><i class="mark"></i><span class="word">ZIPSQUEAL</span><span class="where"></span></p>
-            <p class="line you"><b class="tag">YOU</b><span class="said">Ready</span></p>
-            <p class="line zsq"><b>ZSQ</b><span class="did">hold ⌥ Space to talk</span></p>
+            <!-- Hermes lookalike (agent chat) -->
+            <div class="win w-hermes" data-win="hermes">
+              <div class="he-side">
+                <div class="ob-head"><i class="tl r"></i><i class="tl y"></i><i class="tl g"></i></div>
+                <p class="he-new">New chat</p>
+                <p class="he-label">Today</p>
+                <ul><li class="on">Morning check-in</li><li>Lisbon trip plan</li></ul>
+                <p class="he-label">Yesterday</p>
+                <ul><li>Grocery list</li><li>Fix the printer</li><li>Book club notes</li></ul>
+              </div>
+              <div class="he-main">
+                <div class="he-title">Morning check-in</div>
+                <div class="he-thread">
+                  <div class="he-msg bot"><b>Hermes</b><p>Morning. You have two meetings today and Sam is waiting on a reply. Anything on your mind?</p></div>
+                  <div class="he-msg me" data-reveal="her-sent"><p>Sam says the new build is out. What changed?</p></div>
+                  <div class="he-msg bot" data-reveal="her-reply"><b>Hermes</b><p>Version 0.4 brings a new look for Settings, History and the readout, plus a voice detector that ignores typing and fan noise. The full notes are in your vault under Projects › zipsqueal › Release notes.</p></div>
+                </div>
+                <div class="he-compose"><span class="field" data-type="her-field" data-ph="Message Hermes"></span><span class="send" data-press="her-send"></span></div>
+              </div>
+            </div>
+
+            <!-- Signal lookalike -->
+            <div class="win w-signal front" data-win="signal">
+              <div class="sg-side">
+                <div class="ob-head"><i class="tl r"></i><i class="tl y"></i><i class="tl g"></i></div>
+                <div class="sg-search">Search</div>
+                <ul>
+                  <li class="on"><em class="a1">SR</em><div><b>Sam Rivera</b><span data-preview>See you at 1</span></div><time>11:13</time></li>
+                  <li><em class="a2">AB</em><div><b>ATL BitLab</b><span>Rae: slides are up</span></div><time>10:52</time></li>
+                  <li><em class="a3">JM</em><div><b>Jordan Mills</b><span>Haha yes</span></div><time>9:40</time></li>
+                  <li><em class="a4">M</em><div><b>Mom</b><span>Call me when you can</span></div><time>Sun</time></li>
+                  <li><em class="a5">PC</em><div><b>Priya Chen</b><span>Thanks!</span></div><time>Sat</time></li>
+                </ul>
+              </div>
+              <div class="sg-main">
+                <div class="sg-head"><em class="a1">SR</em><b>Sam Rivera</b></div>
+                <div class="sg-thread">
+                  <p class="day">Today</p>
+                  <p class="b in">Lunch at 1?</p>
+                  <p class="b out">Yes, see you at 1</p>
+                  <p class="b in" data-reveal="sig-new">New zipsqueal build is up. Did you try it yet?</p>
+                </div>
+                <div class="sg-compose"><span>Message</span></div>
+              </div>
+            </div>
+
+            <!-- zipsqueal readout: the real card, real size, top right -->
+            <div class="readout" data-state="info" hidden>
+              <p class="cap"><i class="mark"></i><span class="word">LISTENING</span></p>
+              <p class="line you"><b class="tag">YOU</b><span class="said"></span></p>
+              <p class="line zsq"><b class="tag">ZSQ</b><span class="did"></span></p>
+            </div>
+
+            <div class="dock">
+              <i class="d-finder"></i><i class="d-signal run"></i><i class="d-hermes run"></i><i class="d-obsidian run"></i><i class="d-mail"></i><i class="d-term"></i>
+            </div>
           </div>
         </div>
       </div>
@@ -108,8 +157,9 @@
     </div>
 
     <figcaption id="story-cap">
-      <span class="sr">An animated example: a message arrives in Signal. Spoken: “Hermes.” zipsqueal switches to Hermes. Dictated: “Sam says the new build is out. What changed?” Spoken: “Click send.” The reply mentions release notes. Spoken: “Open Obsidian.”, then “Click release notes.” The note opens.</span>
-      <button class="ctl" type="button" data-ctl="story" aria-controls="story">Pause</button>
+      <p class="subtitle" aria-hidden="true"></p>
+      <span class="sr">An example that loops: a message from Sam arrives in Signal. Spoken: “Hermes.” zipsqueal switches to Hermes. Dictated: “Sam says the new build is out. What changed?” Spoken: “Click send.” Hermes replies that the notes are in the vault. Spoken: “Obsidian.”, then “Click release notes.” The release notes open.</span>
+      <button class="pause" type="button" data-ctl="story" aria-controls="story" aria-label="Pause animation"><i></i><i></i></button>
     </figcaption>
   </figure>
 </section>
@@ -118,77 +168,69 @@
 <section id="say" class="say">
   <div class="wrap">
     <h2>Say what you’d click.</h2>
-    <p class="sub">Names are matched loosely against what’s on screen. Every phrase below is one you can say.</p>
+    <p class="sub">Names are matched loosely against what’s on screen. Every phrase below is one you can say. Point at an example to play it.</p>
 
     <div class="vgrid">
-      <article class="vig" data-vig="focus" aria-label="Moving focus: next, previous, next three">
+      <article tabindex="0" class="vig" data-vig="focus" aria-label="Moving focus: next, previous, next three">
         <div class="ui buttons">
           <span>Code</span><span>Issues</span><span>Pulls</span><span>Actions</span><span>Wiki</span><span>Settings</span>
         </div>
         <p class="says"><q>next</q><q>previous</q><q>next three</q></p>
         <h3>Move focus</h3>
-        <button class="ctl" type="button">Replay</button>
       </article>
 
-      <article class="vig" data-vig="click" aria-label="Clicking by name: click send">
+      <article tabindex="0" class="vig" data-vig="click" aria-label="Clicking by name: click send">
         <div class="ui composer">
           <span class="field">on my way</span><span class="btn-ui" data-press>Send</span>
         </div>
         <p class="says"><q>click send</q></p>
         <h3>Click anything by its name</h3>
-        <button class="ctl" type="button">Replay</button>
       </article>
 
-      <article class="vig" data-vig="numbers" aria-label="Numbers: show numbers, then pick four">
+      <article tabindex="0" class="vig" data-vig="numbers" aria-label="Numbers: show numbers, then pick four">
         <div class="ui toolbar">
           <span>Bold<b>1</b></span><span>Italic<b>2</b></span><span>Link<b>3</b></span><span>Image<b>4</b></span><span>List<b>5</b></span>
         </div>
         <p class="says"><q>show numbers</q><q>pick four</q></p>
         <h3>No label? Use a number</h3>
-        <button class="ctl" type="button">Replay</button>
       </article>
 
-      <article class="vig" data-vig="select" aria-label="Select, then activate: select inbox, activate">
+      <article tabindex="0" class="vig" data-vig="select" aria-label="Select, then activate: select inbox, activate">
         <div class="ui list">
           <span>Today</span><span>Inbox</span><span>Archive</span><span>Trash</span>
         </div>
         <p class="says"><q>select inbox</q><q>activate</q></p>
         <h3>Select first, press later</h3>
-        <button class="ctl" type="button">Replay</button>
       </article>
 
-      <article class="vig" data-vig="fields" aria-label="Fields: next field, unfocus">
+      <article tabindex="0" class="vig" data-vig="fields" aria-label="Fields: next field, unfocus">
         <div class="ui form">
           <label>Name<span class="input"></span></label><label>Email<span class="input"></span></label>
         </div>
         <p class="says"><q>next field</q><q>unfocus</q></p>
         <h3>In and out of text boxes</h3>
-        <button class="ctl" type="button">Replay</button>
       </article>
 
-      <article class="vig" data-vig="dictate" aria-label="Typing: type on my way, or dictate with the other key">
+      <article tabindex="0" class="vig" data-vig="dictate" aria-label="Typing: type on my way, or dictate with the other key">
         <div class="ui note-ui"><span class="typed"></span></div>
         <p class="says"><q>type on my way</q><q class="dict">grab coffee filters</q></p>
         <h3>Type it, or hold the other key to dictate</h3>
-        <button class="ctl" type="button">Replay</button>
       </article>
 
-      <article class="vig" data-vig="windows" aria-label="Windows: escape closes a menu, window notes raises a window">
+      <article tabindex="0" class="vig" data-vig="windows" aria-label="Windows: escape closes a menu, window notes raises a window">
         <div class="ui stack">
           <span class="sw" data-w="notes">Notes</span><span class="sw" data-w="drafts">Drafts</span><span class="sw top" data-w="inbox">Inbox<i class="menu">Sort by<br>Date<br>Sender</i></span>
         </div>
         <p class="says"><q>escape</q><q>window notes</q></p>
         <h3>Close menus, raise windows</h3>
-        <button class="ctl" type="button">Replay</button>
       </article>
 
-      <article class="vig" data-vig="history" aria-label="History: history opens recent transcripts, copy last copies the newest">
+      <article tabindex="0" class="vig" data-vig="history" aria-label="History: history opens recent transcripts, copy last copies the newest">
         <div class="ui hist">
           <span class="hl">Grab coffee filters</span><span class="hl">On my way</span><span class="toast">Copied</span>
         </div>
         <p class="says"><q>history</q><q>copy last</q></p>
         <h3>Get back what you said</h3>
-        <button class="ctl" type="button">Replay</button>
       </article>
     </div>
   </div>
