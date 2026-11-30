@@ -37,7 +37,11 @@ Names are matched loosely against what is on screen right now: running app names
 
 ## History
 
-What you dictate and say as commands is kept for **History…**, so text that didn't land in a field can be copied again. It stays on this Mac in `~/Library/Application Support/zipsqueal/history.json`, readable only by you. Noise whisper made up (skipped audio) is not kept. Note that the action log (`~/Library/Logs/zipsqueal/actions.jsonl`, for debugging and coverage) also records every transcript; `historyLimit` and **Clear** don't touch it. It keeps the last 200 by default; set `historyLimit` in the config file (0 turns history off and deletes the file). **Clear** in the window deletes it too.
+What you dictate and say as commands is kept for **History…**, so text that didn't land in a field can be copied again. It stays on this Mac in `~/Library/Application Support/zipsqueal/history.json`, readable only by you. Noise whisper made up (skipped audio) is not kept. The action log (`~/Library/Logs/zipsqueal/actions.jsonl`, for debugging and latency numbers) records every utterance too:
+
+- With history on, it includes the transcript text.
+- With `"historyLimit": 0`, new lines say `"transcript": "(redacted: history off)"` with only its length. The spoken words, what they matched and the detail of no-match hints are left out. Command, app, result and timings stay, so `scripts/summarize-log.py` still works.
+- Lines already in the log are **not** rewritten when you turn history off, and **Clear** in the History window doesn't touch the log. To remove old transcripts, delete `~/Library/Logs/zipsqueal/actions.jsonl` (zipsqueal starts a new one). It keeps the last 200 by default; set `historyLimit` in the config file (0 turns history off and deletes the file). **Clear** in the window deletes it too.
 
 ## Local only
 

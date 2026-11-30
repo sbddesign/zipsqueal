@@ -174,6 +174,11 @@ final class AppController: NSObject, NSApplicationDelegate {
             }
         }
         log.note("launch hotkey=\(hotkeySpec) dictation_hotkey=\(dictationSpec) prompt=\(usePrompt) ax_trusted=\(trusted) log=\(log.url.path)")
+        if let e = history.fileError {
+            // e.g. history is off but the old file couldn't be deleted.
+            log.note("history failed: \(e)")
+            panel.show("History: \(e)\nOpen the menu → History… to retry.", state: .error)
+        }
     }
 
     /// Sets the flags on every launch and activation, not once per pid:
@@ -359,6 +364,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             config = new
             configRevision += 1
             history.setLimit(new.historyLimit)
+            if let e = history.fileError { note += "; history failed: \(e)" }
             log.note(note)
             panel.show(note, state: note.contains("failed") || note.contains("NO hotkeys") ? .error : .done)
             status.configError = nil // fixed by this save
@@ -596,7 +602,8 @@ final class AppController: NSObject, NSApplicationDelegate {
             DispatchQueue.main.async {
                 self.busy = false
                 self.setBarMark(self.axTrusted ? "" : "⚠")
-                self.log.write(r)
+                // History off means no transcript text is stored anywhere.
+                self.log.write(self.history.limit == 0 ? r.redactedForLog() : r)
                 if let e = HistoryEntry.from(r, mode: mode.rawValue) { self.history.append(e) }
                 let out = Readout.render(r)
                 self.panel.show(out.text, state: out.state)
@@ -635,6 +642,10 @@ final class ActionLogFile {
     private func append(_ line: String) {
         print(line)
         fflush(stdout)
+        // Recreate the log if the user deleted it while zipsqueal runs.
+        if !FileManager.default.fileExists(atPath: url.path) {
+            FileManager.default.createFile(atPath: url.path, contents: nil)
+        }
         guard let h = try? FileHandle(forWritingTo: url) else { return }
         defer { try? h.close() }
         _ = try? h.seekToEnd()

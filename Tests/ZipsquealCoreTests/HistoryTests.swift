@@ -130,3 +130,135 @@ final class HistoryTests: XCTestCase {
         XCTAssertEqual(try ConfigLoader.load(ConfigLoader.defaultFileText()).get().historyLimit, 200)
     }
 }
+
+final class LogRedactionTests: XCTestCase {
+    func testRedactedRecordKeepsNoSpeech() throws {
+        var r = ActionRecord(time: Date(timeIntervalSince1970: 1_800_000_000), transcript: "Reply to Maru about dinner",
+                             command: "no-match", result: "no-match: nothing done (to press \"Reply to Maru\", say \"click Reply to Maru\")")
+        r.target = "Reply to Maru about dinner"
+        r.matched = "Reply to Maru"
+        r.runnerUp = "Reply all"
+        r.frontApp = "Signal"
+        r.method = "AXPress"
+        r.score = 0.71
+        r.timings.releaseToActionMs = 412.5
+        r.timings.releaseToTranscriptMs = 300
+        let red = r.redactedForLog()
+        let line = red.jsonLine()
+        for secret in ["Maru", "dinner", "Reply"] { XCTAssertFalse(line.contains(secret), "\(secret) in \(line)") }
+        XCTAssertEqual(red.transcript, "(redacted: history off)")
+        XCTAssertEqual(red.transcriptChars, 26)
+        XCTAssertEqual(red.result, "no-match: nothing done")
+        // What debugging and summarize-log.py need is kept.
+        let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
+        XCTAssertEqual(obj["command"] as? String, "no-match")
+        XCTAssertEqual(obj["frontApp"] as? String, "Signal")
+        XCTAssertEqual(obj["method"] as? String, "AXPress")
+        let t = try XCTUnwrap(obj["timings"] as? [String: Any])
+        XCTAssertEqual(t["releaseToActionMs"] as? Double, 412.5)
+        XCTAssertEqual(t["releaseToTranscriptMs"] as? Double, 300)
+        XCTAssertNotNil(obj["time"])
+    }
+
+    func testRedactionKeepsPlainResults() {
+        let ok = ActionRecord(time: Date(), transcript: "copy last", command: "copy-last", result: "ok").redactedForLog()
+        XCTAssertEqual(ok.result, "ok")
+        let amb = ActionRecord(time: Date(), transcript: "click reply", command: "click",
+                               result: "ambiguous: 2 matches (Reply, Reply all); nothing done").redactedForLog()
+        XCTAssertEqual(amb.result, "ambiguous: 2 matches")
+        let failed = ActionRecord(time: Date(), transcript: "hi", command: "dictation", result: "failed: kAXErrorCannotComplete").redactedForLog()
+        XCTAssertEqual(failed.result, "failed: kAXErrorCannotComplete")
+    }
+
+    func testUnredactedLineHasNoCharCount() {
+        XCTAssertFalse(ActionRecord(time: Date(), transcript: "hi", command: "dictation", result: "ok").jsonLine().contains("transcriptChars"))
+    }
+}
+
+final class HistoryRetentionTests: XCTestCase {
+    private var dir: URL!
+    private var url: URL { dir.appendingPathComponent("history.json") }
+
+    override func setUpWithError() throws {
+        dir = FileManager.default.temporaryDirectory.appendingPathComponent("zsq-retention-\(UUID().uuidString)")
+    }
+
+    override func tearDownWithError() throws {
+        // Undo the lock some tests set, then remove.
+        try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.path)
+        try? FileManager.default.removeItem(at: dir)
+    }
+
+    private func entry(_ t: String) -> HistoryEntry {
+        HistoryEntry(time: Date(), text: t, mode: "dictation", state: "done", app: nil)
+    }
+
+    func testLimitLoweredWhileClosedIsWrittenBack() {
+        let s = HistoryStore(url: url, limit: 5)
+        for i in 1...5 { s.append(entry("t\(i)")) }
+        // Launch 2 with a lower limit, nothing appended.
+        _ = HistoryStore(url: url, limit: 2)
+        // Launch 3 with a higher limit: the dropped entries must not return.
+        XCTAssertEqual(HistoryStore(url: url, limit: 5).entries.map(\.text), ["t4", "t5"])
+    }
+
+    func testFailedClearKeepsEntriesAndReportsThenRetries() throws {
+        let s = HistoryStore(url: url, limit: 5)
+        s.append(entry("secret"))
+        // A read-only folder makes the delete fail.
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: dir.path)
+        XCTAssertFalse(s.clear())
+        XCTAssertEqual(s.entries.map(\.text), ["secret"], "list emptied though the file is still there")
+        XCTAssertNotNil(s.fileError)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+        // Retry after the lock is gone.
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.path)
+        XCTAssertTrue(s.clear())
+        XCTAssertEqual(s.entries, [])
+        XCTAssertNil(s.fileError)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+    }
+
+    func testStartupWithHistoryOffReportsAFailedDelete() throws {
+        HistoryStore(url: url, limit: 5).append(entry("old"))
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: dir.path)
+        let s = HistoryStore(url: url, limit: 0)
+        XCTAssertNotNil(s.fileError)
+        XCTAssertEqual(s.entries, [])
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.path)
+        XCTAssertTrue(s.clear())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+    }
+
+    func testMissingFileIsNotAnError() {
+        let s = HistoryStore(url: url, limit: 0)
+        XCTAssertNil(s.fileError)
+        XCTAssertTrue(s.clear())
+    }
+
+    func testRefusesToDeleteADirectory() throws {
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        let inside = url.appendingPathComponent("keep.txt")
+        try Data("keep".utf8).write(to: inside)
+        let off = HistoryStore(url: url, limit: 0)
+        XCTAssertNotNil(off.fileError)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: inside.path), "deleted a folder recursively")
+        let on = HistoryStore(url: url, limit: 5)
+        on.append(entry("x"))
+        XCTAssertNotNil(on.fileError)
+        XCTAssertFalse(on.clear())
+        XCTAssertTrue(FileManager.default.fileExists(atPath: inside.path))
+    }
+
+    func testFailedSaveIsReported() throws {
+        let s = HistoryStore(url: url, limit: 5)
+        s.append(entry("a"))
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: dir.path)
+        s.append(entry("b"))
+        XCTAssertNotNil(s.fileError)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.path)
+        s.append(entry("c"))
+        XCTAssertNil(s.fileError)
+        XCTAssertEqual(HistoryStore(url: url, limit: 5).entries.map(\.text), ["a", "b", "c"])
+    }
+}

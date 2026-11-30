@@ -65,9 +65,19 @@ final class HistoryWindow: NSObject, NSWindowDelegate {
         }
         list.frame = NSRect(x: 0, y: 0, width: visible, height: max(y + Self.rowPad - 8, window.contentView!.bounds.height - 44))
         copyAll.isEnabled = !store.entries.isEmpty
-        clear.isEnabled = !store.entries.isEmpty
-        footer.stringValue = store.limit == 0 ? "History off"
-            : "\(store.entries.count) of \(store.limit) kept · on this Mac only"
+        // A failed delete leaves Clear on, so it doubles as Retry.
+        clear.isEnabled = !store.entries.isEmpty || store.fileError != nil
+        clear.title = store.fileError != nil ? "Retry" : "Clear"
+        if let e = store.fileError {
+            footer.stringValue = "⚠ " + e
+            footer.textColor = ReadoutView.color(.error)
+            footer.toolTip = e
+        } else {
+            footer.stringValue = store.limit == 0 ? "History off"
+                : "\(store.entries.count) of \(store.limit) kept · on this Mac only"
+            footer.textColor = NSColor.white.withAlphaComponent(0.5)
+            footer.toolTip = nil
+        }
     }
 
     private func addNote(_ s: String, _ y: CGFloat, _ width: CGFloat) -> CGFloat {
@@ -93,6 +103,8 @@ final class HistoryWindow: NSObject, NSWindowDelegate {
     }
 
     @objc private func clearAction() {
+        // Retrying a failed delete needs no second confirmation.
+        if store.fileError != nil && store.entries.isEmpty { store.clear(); return }
         let a = NSAlert()
         a.messageText = "Clear history?"
         a.informativeText = "This deletes every saved transcript from this Mac."
@@ -138,7 +150,8 @@ final class HistoryWindow: NSObject, NSWindowDelegate {
 
         footer.font = .systemFont(ofSize: 11)
         footer.textColor = NSColor.white.withAlphaComponent(0.5)
-        footer.frame = NSRect(x: Self.rowPad + 2, y: 14, width: 250, height: 16)
+        footer.frame = NSRect(x: Self.rowPad + 2, y: 14, width: Self.width - 196 - Self.rowPad - 10, height: 16)
+        footer.lineBreakMode = .byTruncatingMiddle
         bg.addSubview(footer)
         for (b, sel, x) in [(clear, #selector(clearAction), Self.width - 196), (copyAll, #selector(copyAllAction), Self.width - 100)] {
             b.target = self

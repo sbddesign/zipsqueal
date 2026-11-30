@@ -20,6 +20,8 @@ public struct ActionRecord: Codable, Equatable, Sendable {
     public var timings: Timings
     /// Loudest 100 ms RMS of the recording, logged to tune `AudioGate.minPeakRMS`.
     public var audioPeakRMS: Float?
+    /// Length of the transcript, set when the text itself is redacted.
+    public var transcriptChars: Int?
 
     public struct Timings: Codable, Equatable, Sendable {
         /// Key press to first audio buffer from the mic.
@@ -46,6 +48,31 @@ public struct ActionRecord: Codable, Equatable, Sendable {
         self.command = command
         self.result = result
         self.timings = Timings()
+    }
+
+    public static let redactedTranscript = "(redacted: history off)"
+
+    /// The record as logged when history is off (`historyLimit` 0): no
+    /// speech or anything derived from it. The transcript becomes a marker
+    /// plus its length; `target` (the spoken words after the verb),
+    /// `matched` / `runnerUp` (what they matched, or for "copy last" the
+    /// copied text) are dropped, and the result keeps its kind but not the
+    /// detail in parentheses (no-match hints and ambiguous lists quote
+    /// on-screen labels close to what was said). Command, app, method,
+    /// score and timings stay, so the log still answers "what failed and
+    /// how fast was it".
+    public func redactedForLog() -> ActionRecord {
+        var r = self
+        r.transcriptChars = transcript.count
+        r.transcript = Self.redactedTranscript
+        r.target = nil
+        r.matched = nil
+        r.runnerUp = nil
+        if r.result.hasPrefix("no-match") || r.result.hasPrefix("ambiguous"),
+           let cut = r.result.range(of: " (") {
+            r.result = String(r.result[..<cut.lowerBound])
+        }
+        return r
     }
 
     public func jsonLine() -> String {

@@ -37,10 +37,16 @@ public struct HistoryEntry: Codable, Equatable, Sendable {
 /// `~/Library/Application Support/zipsqueal/history.json` (owner-only
 /// permissions). At most `limit` entries; a limit of 0 keeps nothing and
 /// deletes the file. Main thread only.
+///
+/// Disk failures are never silent: `fileError` says what went wrong, and
+/// `clear()` only empties the list once the file is really gone, so a file
+/// that couldn't be deleted can't hand its transcripts back later.
 public final class HistoryStore {
     public let url: URL
     public private(set) var entries: [HistoryEntry] = []
     public private(set) var limit: Int
+    /// The last disk problem (delete or save), nil once one succeeds.
+    public private(set) var fileError: String?
     /// Called after every change (the History window redraws).
     public var onChange: (() -> Void)?
 
@@ -56,17 +62,19 @@ public final class HistoryStore {
         self.url = url
         self.limit = max(0, limit)
         if self.limit == 0 {
-            try? FileManager.default.removeItem(at: url)
+            deleteFile()
             return
         }
         // A missing or unreadable file starts an empty history; it is a
         // convenience, not a record.
-        if let data = try? Data(contentsOf: url) {
+        if !Self.isDirectory(url), let data = try? Data(contentsOf: url) {
             let dec = JSONDecoder()
             dec.dateDecodingStrategy = .iso8601
             entries = (try? dec.decode([HistoryEntry].self, from: data)) ?? []
         }
-        trim()
+        // A limit lowered while the app was closed: write the trim back, or
+        // a later, higher limit would bring the dropped entries back.
+        if trim() { save() }
     }
 
     public var last: HistoryEntry? { entries.last }
@@ -88,10 +96,44 @@ public final class HistoryStore {
         if trim() { save() }
     }
 
-    public func clear() {
-        entries = []
-        try? FileManager.default.removeItem(at: url)
+    /// Deletes the file, then empties the list. If the delete fails, the
+    /// entries stay (on screen and in memory) and `fileError` says why, so
+    /// the user can retry. Returns whether the history is now gone.
+    @discardableResult
+    public func clear() -> Bool {
+        let ok = deleteFile()
+        if ok { entries = [] }
         onChange?()
+        return ok
+    }
+
+    /// True when the file is gone (or never existed). Refuses to delete a
+    /// directory at the history path rather than removing it recursively.
+    @discardableResult
+    private func deleteFile() -> Bool {
+        let fm = FileManager.default
+        var isDir: ObjCBool = false
+        guard fm.fileExists(atPath: url.path, isDirectory: &isDir) else {
+            fileError = nil
+            return true
+        }
+        if isDir.boolValue {
+            fileError = "\(url.path) is a folder, not the history file; not deleting it"
+            return false
+        }
+        do {
+            try fm.removeItem(at: url)
+            fileError = nil
+            return true
+        } catch {
+            fileError = "couldn't delete \(url.path): \(error.localizedDescription)"
+            return false
+        }
+    }
+
+    private static func isDirectory(_ url: URL) -> Bool {
+        var isDir: ObjCBool = false
+        return FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) && isDir.boolValue
     }
 
     @discardableResult
@@ -105,14 +147,23 @@ public final class HistoryStore {
         defer { onChange?() }
         let enc = JSONEncoder()
         enc.dateEncodingStrategy = .iso8601
-        guard let data = try? enc.encode(entries) else { return }
-        let dir = url.deletingLastPathComponent()
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        // Transcripts can be private: create the file owner-only.
-        if !FileManager.default.fileExists(atPath: url.path) {
-            FileManager.default.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600])
+        do {
+            let data = try enc.encode(entries)
+            guard !Self.isDirectory(url) else {
+                fileError = "\(url.path) is a folder, not the history file; history isn't being saved"
+                return
+            }
+            let fm = FileManager.default
+            try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            // Transcripts can be private: create the file owner-only.
+            if !fm.fileExists(atPath: url.path) {
+                fm.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600])
+            }
+            try data.write(to: url, options: .atomic)
+            try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+            fileError = nil
+        } catch {
+            fileError = "couldn't save history to \(url.path): \(error.localizedDescription)"
         }
-        try? data.write(to: url, options: .atomic)
-        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     }
 }
