@@ -342,9 +342,23 @@ enum Actions {
             return
         }
         note(m, &r)
-        if refuseIfAmbiguous(m, &r) { return }
-        let err = pressables[m.candidate.payload].element.perform(kAXPressAction)
-        r.method = "AXPress"
+        var pick = m.candidate.payload
+        if m.isAmbiguous {
+            // Same control twice (Buzz's channel and thread "Send message"):
+            // press the one beside the focused element, if exactly one is.
+            let tied = [m.candidate] + m.contenders
+            let nodeIdx = s.clickTargetIndices
+            if let best = TreeWalk.breakTie(labels: tied.map(\.label), nodes: tied.map { nodeIdx[$0.payload] },
+                                            focused: s.focusedIndex, parent: s.nodes.map(\.parent)),
+               let p = tied.first(where: { nodeIdx[$0.payload] == best })?.payload {
+                pick = p
+                r.method = "nearest to focus of \(tied.count); "
+            } else if refuseIfAmbiguous(m, &r) {
+                return
+            }
+        }
+        let err = pressables[pick].element.perform(kAXPressAction)
+        r.method = (r.method ?? "") + "AXPress"
         r.result = err == .success ? "ok" : "failed: \(err.name)"
     }
 
