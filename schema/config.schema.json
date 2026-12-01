@@ -51,9 +51,15 @@
             },
             "maxSeconds": {
               "type": "number",
-              "minimum": 1,
+              "minimum": 0,
+              "maximum": 86400,
+              "description": "toggle: stop by itself after this many seconds (1-300, default 60). session: end the session after this many seconds (0 = no limit, the default, or 60-86400)."
+            },
+            "idleSeconds": {
+              "type": "number",
+              "minimum": 0,
               "maximum": 3600,
-              "description": "toggle: stop by itself after this many seconds (1-300, default 60). session: end the session after this many seconds (60-3600, default 600)."
+              "description": "session only: end the session after this many seconds without speech (0 = never, the default, or 5-3600)."
             }
           }
         }

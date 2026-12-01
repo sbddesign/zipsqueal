@@ -64,7 +64,7 @@ final class HandsFreeSessionTests: XCTestCase {
         // A command only fires when the whole phrase is one (owner, #31 Q3).
         var s = HandsFreeSession()
         XCTAssertEqual(decide(&s, "Next week we ship the new build."), .type("Next week we ship the new build."))
-        XCTAssertEqual(decide(&s, "Please select the issues tab for me."), .type(" Please select the issues tab for me."), "joined with a space")
+        XCTAssertEqual(decide(&s, "Please select the issues tab for me."), .type("Please select the issues tab for me."), "spacing is by destination: TypingContinuity")
     }
 
     func testLoneCommandAfterDictationHolds() {
@@ -73,7 +73,7 @@ final class HandsFreeSessionTests: XCTestCase {
         var s = HandsFreeSession()
         XCTAssertEqual(decide(&s, "We should ship it"), .type("We should ship it"))
         XCTAssertEqual(decide(&s, "Next."), .hold(.moveFocus(forward: true, count: 1)))
-        XCTAssertEqual(s.mergedDictation(CommandParser.dictation("next week, after the review.")), .type(" next week, after the review."))
+        XCTAssertEqual(s.mergedDictation(CommandParser.dictation("next week, after the review.")), .type("next week, after the review."))
         // Left alone for the hold time, a held command runs, and the next one runs at once.
         XCTAssertEqual(decide(&s, "Next."), .hold(.moveFocus(forward: true, count: 1)))
         XCTAssertEqual(s.releaseHold(.moveFocus(forward: true, count: 1)), .run(.moveFocus(forward: true, count: 1)))
@@ -95,10 +95,25 @@ final class HandsFreeSessionTests: XCTestCase {
         XCTAssertEqual(decide(&s, "[BLANK_AUDIO]"), .ignore)
     }
 
+    // #46: "type, I am dictating…" then "I switched…" came out "mode.I switched".
+    func testTypedTextIsSeparatedFromWhatFollows() {
+        var s = HandsFreeSession()
+        XCTAssertEqual(decide(&s, "type, I am dictating this from hands-free mode."), .run(.type(text: "I am dictating this from hands-free mode.")))
+        XCTAssertEqual(decide(&s, "I switched over here from Brave."), .type("I switched over here from Brave."))
+        XCTAssertEqual(decide(&s, "Type hello"), .hold(.type(text: "hello")), "a type command after text waits like any command")
+        XCTAssertEqual(s.releaseHold(.type(text: "hello")), .run(.type(text: "hello")))
+        XCTAssertEqual(decide(&s, "and goodbye."), .type("and goodbye."))
+        // After a non-typing command, no separator is needed.
+        XCTAssertEqual(decide(&s, "Escape."), .hold(.escape))
+        _ = s.releaseHold(.escape)
+        XCTAssertEqual(decide(&s, "Hello again."), .type("Hello again."))
+    }
+
     func testTypeTheWordEscape() {
         var s = HandsFreeSession()
         XCTAssertEqual(decide(&s, "Type the word next."), .run(.type(text: "next.")))
-        XCTAssertEqual(decide(&s, "Type hello world"), .run(.type(text: "hello world")))
+        // Typed text came first, so the next command waits (#46: typed text counts as text).
+        XCTAssertEqual(decide(&s, "Type hello world"), .hold(.type(text: "hello world")))
     }
 }
 
@@ -158,8 +173,14 @@ final class HandsFreeEngineTests: XCTestCase {
     }
 
     // #41 review 2: a one-frame burst during a hold can't wedge the session.
+    private func withIdle() -> HandsFreeEngine {
+        var r = HandsFreeSession.Settings()
+        r.idleTimeoutMs = 20_000
+        return HandsFreeEngine(session: r)
+    }
+
     func testBurstDuringAHoldStillReleasesAndIdles() {
-        var e = HandsFreeEngine()
+        var e = withIdle()
         var first = true
         let ev = run(&e, [(0.99, 30), (0, 21), (0, 1), (0.9, 1), (0, 21 * 1000 / 32 + 30)]) { _ in defer { first = false }; return first }
         XCTAssertTrue(ev.contains { $0.1 == .releaseHold }, "the held command still resolves")
@@ -167,8 +188,14 @@ final class HandsFreeEngineTests: XCTestCase {
         XCTAssertFalse(e.merging)
     }
 
-    func testIdleIsReportedOnceAndNotDuringAHold() {
+    func testNoIdleTimeoutByDefault() {
+        // #46: the owner wants sessions to stay on; silence alone never ends one.
         var e = HandsFreeEngine()
+        XCTAssertTrue(run(&e, [(0, 3_600_000 / 32)]).isEmpty)
+    }
+
+    func testIdleIsReportedOnceAndNotDuringAHold() {
+        var e = withIdle()
         let ev = run(&e, [(0, 21_000 / 32 + 40)])
         XCTAssertEqual(ev.filter { $0.1 == .idle }.count, 1)
     }
@@ -176,8 +203,9 @@ final class HandsFreeEngineTests: XCTestCase {
 
 final class FocusTimelineTests: XCTestCase {
     typealias T = FocusTimeline<String>
+    /// A read for the 1600-sample chunk ending at `s`.
     private func o(_ s: Int, _ cap: Double, _ read: Double, _ v: String, end: Double? = nil) -> T.Observation {
-        .init(sample: s, capturedMs: cap, readStartMs: read, readEndMs: end ?? read + 5, value: v)
+        .init(fromSample: s - 1600, sample: s, capturedMs: cap, readStartMs: read, readEndMs: end ?? read + 5, value: v)
     }
 
     func testPromptReadIsTheTarget() {
@@ -216,5 +244,92 @@ final class FocusTimelineTests: XCTestCase {
         XCTAssertEqual(SessionResultDisplay.decide(ownSessionOpen: false, anotherSessionOpen: true), .suppress)
         XCTAssertEqual(SessionResultDisplay.decide(ownSessionOpen: true, anotherSessionOpen: false), .withListening)
         XCTAssertEqual(SessionResultDisplay.decide(ownSessionOpen: false, anotherSessionOpen: false), .plain)
+    }
+}
+
+
+final class FocusPacingTests: XCTestCase {
+    // #47 review: a reader taking 300 ms per read across many 100 ms pump
+    // ticks keeps at most one read outstanding, and audio in the skipped
+    // chunks has no target (refused), never a later read's field.
+    func testSlowReaderNeverQueuesAndSkippedChunksHaveNoTarget() {
+        let pacer = FocusReadPacer()
+        var log: [FocusTimeline<String>.Observation] = []
+        var queue: [(id: Int, from: Int, to: Int, captured: Double)] = [] // submitted, not started
+        var running: (id: Int, until: Double)?
+        for tick in 0..<600 { // a minute of pumps
+            let now = Double(tick * 100)
+            if let r = running, r.until <= now { pacer.finish(r.id); running = nil }
+            if running == nil, let r = queue.first {
+                queue.removeFirst()
+                if pacer.begin(r.id, capturedMs: r.captured, nowMs: now) {
+                    log.append(.init(fromSample: r.from, sample: r.to, capturedMs: r.captured, readStartMs: now, readEndMs: now + 300, value: "A"))
+                    running = (r.id, now + 300)
+                } else {
+                    pacer.finish(r.id) // the caller's single release
+                }
+            }
+            if let id = pacer.shouldSubmit() { queue.append((id, tick * 1600, tick * 1600 + 1600, now)) }
+            XCTAssertLessThanOrEqual(queue.count + (running == nil ? 0 : 1), 1, "never more than one read outstanding")
+        }
+        XCTAssertGreaterThan(pacer.skipped, 300, "most ticks are skipped while the reader is busy")
+        for s in stride(from: 800, to: 600 * 1600, by: 1600) {
+            XCTAssertNotEqual(FocusTimeline.target(at: s, in: log), .found("A"))
+        }
+    }
+
+    // #47 review: a pump between stale detection and the old read's release
+    // must keep its new reservation.
+    func testStaleReleaseCannotFreeANewerReservation() {
+        let p = FocusReadPacer()
+        let old = p.shouldSubmit()!
+        XCTAssertFalse(p.begin(old, capturedMs: 0, nowMs: 400), "already too late: no AX call")
+        XCTAssertEqual(p.dropped, 1)
+        XCTAssertNil(p.shouldSubmit(), "begin doesn't release; finish does")
+        p.finish(old)
+        let new = p.shouldSubmit()!
+        p.finish(old) // the old read's release arriving late: a no-op
+        XCTAssertNil(p.shouldSubmit(), "the new reservation still holds the slot")
+        XCTAssertTrue(p.begin(new, capturedMs: 500, nowMs: 510))
+        p.finish(new)
+        XCTAssertNotNil(p.shouldSubmit())
+        XCTAssertNotNil(FocusReadPacer().shouldSubmit(), "a restarted session's pacer starts free")
+    }
+
+    func testOnlyTheChunksOwnReadVouches() {
+        typealias T = FocusTimeline<String>
+        // Chunk [0,1600) read; [1600,3200) skipped; [3200,4800) read and shows B.
+        let log = [T.Observation(fromSample: 0, sample: 1600, capturedMs: 100, readStartMs: 101, readEndMs: 105, value: "A"),
+                   T.Observation(fromSample: 3200, sample: 4800, capturedMs: 300, readStartMs: 301, readEndMs: 305, value: "B")]
+        XCTAssertEqual(T.target(at: 800, in: log), .found("A"))
+        XCTAssertEqual(T.target(at: 2000, in: log), .missing, "a skipped chunk is never given a later read")
+        XCTAssertEqual(T.target(at: 4000, in: log), .found("B"))
+    }
+}
+
+final class TypingContinuityTests: XCTestCase {
+    func testSameFieldSwitchedFieldAndRefused() {
+        var t = TypingContinuity<String>()
+        XCTAssertEqual(t.separator(for: "A"), "", "first text")
+        t.record(typing: true, succeeded: true, target: "A")
+        XCTAssertEqual(t.separator(for: "A"), " ", "continuing in the same field")
+        // "type hello" in A, click empty field B, dictate "Welcome."
+        XCTAssertEqual(t.separator(for: "B"), "", "a fresh field starts clean")
+        t.record(typing: true, succeeded: true, target: "B")
+        t.record(typing: true, succeeded: false, target: "B") // refused or failed
+        XCTAssertEqual(t.separator(for: "B"), "")
+        t.record(typing: true, succeeded: true, target: "B")
+        t.record(typing: false, succeeded: true, target: "B") // a command
+        XCTAssertEqual(t.separator(for: "B"), "", "after a non-typing command")
+        XCTAssertEqual(t.separator(for: nil), "")
+    }
+
+    // #47 review: success in A → a phrase refused for missing focus (no
+    // target, nothing typed) → typing in A starts clean.
+    func testRefusalWithoutATargetResets() {
+        var t = TypingContinuity<String>()
+        t.record(typing: true, succeeded: true, target: "A")
+        t.record(typing: true, succeeded: false, target: nil)
+        XCTAssertEqual(t.separator(for: "A"), "")
     }
 }

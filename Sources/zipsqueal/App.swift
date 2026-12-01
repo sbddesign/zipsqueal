@@ -862,6 +862,10 @@ final class AppController: NSObject, NSApplicationDelegate {
         var target: FocusSample?
         var targetProblem = ""
         let mode: Mode
+        var idleSeconds = 0.0
+        let pacer = FocusReadPacer()
+        /// Spacing between typed pieces, by destination (only on `work`).
+        var typing = TypingContinuity<AXElement>()
         private let lock = NSLock()
         private var _ended = false
         private var focusLog: [FocusTimeline<FocusSample>.Observation] = []
@@ -915,7 +919,11 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
         var seg = PhraseSegmenter.Settings()
         seg.threshold = Float(config.voiceThreshold)
-        let st = SessionState(mode: mode, engine: HandsFreeEngine(segmenter: seg))
+        let (cap, idle): (Double, Double) = if case let .session(m, i) = (mode == .command ? config.commandMode : config.dictationMode) { (m, i) } else { (0, 0) }
+        var rules = HandsFreeSession.Settings()
+        rules.idleTimeoutMs = Int(idle * 1000)
+        let st = SessionState(mode: mode, engine: HandsFreeEngine(segmenter: seg, session: rules))
+        st.idleSeconds = idle
         // On the session queue, after anything an earlier session left there:
         // the detector's stream state is only touched from this queue.
         sessionQueue.async { detector.resetStream() }
@@ -924,12 +932,15 @@ final class AppController: NSObject, NSApplicationDelegate {
         self.mode = mode
         setBarMark("◉")
         let key = mode == .command ? hotkeySpec : dictationSpec
-        let cap: Double = if case let .session(m) = (mode == .command ? config.commandMode : config.dictationMode) { m } else { HotkeyMode.defaultSessionSeconds }
-        panel.show("Hands-free: listening\nPause between commands · say \u{201C}stop listening\u{201D}, press \(key) or Esc to end · ends after 20 s of silence or \(Int(cap / 60)) min", state: .listening)
+        var limits: [String] = []
+        if idle > 0 { limits.append("after \(Int(idle)) s of silence") }
+        if cap > 0 { limits.append(cap >= 60 ? "after \(Int(cap / 60)) min" : "after \(Int(cap)) s") }
+        let ends = limits.isEmpty ? "" : " · also ends " + limits.joined(separator: " or ")
+        panel.show("Hands-free: listening\nPause between commands · say \u{201C}stop listening\u{201D}, press \(key) or Esc to end\(ends)", state: .listening)
         // The mic is on for the whole session: a listening line stays on
         // screen whenever no result is showing (the menu bar Z can be behind the notch).
         panel.setPinned(Self.sessionListening, showNow: false)
-        log.note("hands-free session started (\(key), cap \(Int(cap)) s)")
+        log.note("hands-free session started (\(key), cap \(cap > 0 ? "\(Int(cap)) s" : "off"), silence \(idle > 0 ? "\(Int(idle)) s" : "off"))")
         sessionTimer = commonModesTimer(interval: 0.1) { [weak self] in self?.pumpSession() }
         return true
     }
@@ -950,7 +961,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         syncToggleTimer()
         setBarMark(axTrusted ? "" : "⚠")
         panel.setPinned(nil)
-        panel.show(reason == "silence" ? "Hands-free off: 20 s of silence"
+        panel.show(reason == "silence" ? "Hands-free off: \(Int(st.idleSeconds)) s of silence"
                    : reason == "time limit" ? "Hands-free off: session time limit" : "Hands-free off", state: .info)
         log.note("hands-free session ended (\(reason))")
         if bindings.pending != nil { DispatchQueue.main.async { self.applyPendingHotkeys() } }
@@ -962,21 +973,26 @@ final class AppController: NSObject, NSApplicationDelegate {
         guard let st = session, !st.ended, let detector = voiceDetector else { return }
         let fresh = recorder.drain()
         guard !fresh.isEmpty else { return }
+        let from = st.receivedOnMain
         st.receivedOnMain += fresh.count
         let mark = st.receivedOnMain
         let captured = Double(monotonicMs())
-        focusQueue.async {
+        // One read at a time (#47): a slow AX app can't pile reads up over a
+        // long session. A chunk without a read has no target.
+        if let id = st.pacer.shouldSubmit() { focusQueue.async {
+            defer { st.pacer.finish(id) } // the only release of this reservation
             guard !st.ended else { return }
             // When the read starts decides whether it can vouch for this audio.
             let started = Double(monotonicMs())
+            guard st.pacer.begin(id, capturedMs: captured, nowMs: started) else { return } // already too late: no AX call
             let app = Actions.focusedApp()
             let ax = app.map { AXElement.app($0.processIdentifier) }
             let s = FocusSample(app: app, focus: ax.map { $0.focusRead(pressTime: true) },
                                 window: ax?.element(kAXFocusedWindowAttribute))
             // After every AX call: a read that stalled may have seen a later field.
             let finished = Double(monotonicMs())
-            st.recordFocus(.init(sample: mark, capturedMs: captured, readStartMs: started, readEndMs: finished, value: s))
-        }
+            st.recordFocus(.init(fromSample: from, sample: mark, capturedMs: captured, readStartMs: started, readEndMs: finished, value: s))
+        } }
         let cfg = config
         sessionQueue.async { [weak self] in
             guard let self, !st.ended else { return }
@@ -1076,7 +1092,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     /// On `sessionQueue`: carry out a decision on `work`, logged and shown
     /// like a push-to-talk utterance. Checks `ended` right before acting.
     private func act(_ st: SessionState, _ d: HandsFreeSession.Decision, text: String, audio: [Float], _ cfg: Config) {
-        let cmd: Command
+        var cmd: Command
         switch d {
         case let .run(c): cmd = c
         case let .type(t): cmd = .dictation(text: t)
@@ -1094,8 +1110,13 @@ final class AppController: NSObject, NSApplicationDelegate {
             r.target = cmd.target
             r.timings.audioMs = round1(Double(audio.count) / Recorder.sampleRate * 1000)
             r.audioPeakRMS = (AudioGate.peakRMS(audio, sampleRate: Recorder.sampleRate) * 10000).rounded() / 10000
+            let focused: AXElement? = if case let .element(e)? = target?.focus { e } else { nil }
+            defer {
+                // Once, after every path (refused, failed, done): spacing for the next text.
+                let typing: Bool = switch cmd { case .dictation, .type: true; default: false }
+                st.typing.record(typing: typing, succeeded: r.result.hasPrefix("ok"), target: focused)
+            }
             if let target {
-                let focused: AXElement? = if case let .element(e)? = target.focus { e } else { nil }
                 var snap = AXSnapshot.take(app: target.app, focusedAtPress: focused)
                 snap.windowAtPress = target.window
                 snap.focusReadAtPress = target.focus
@@ -1109,6 +1130,12 @@ final class AppController: NSObject, NSApplicationDelegate {
                 } else if st.ended {
                     r.result = "cancelled: hands-free ended; nothing done"
                 } else {
+                    // Typed text continues earlier text only in the same element.
+                    switch cmd {
+                    case let .dictation(t): cmd = .dictation(text: st.typing.separator(for: focused) + t)
+                    case let .type(t): cmd = .type(text: st.typing.separator(for: focused) + t)
+                    default: break
+                    }
                     self.runOnWork(cmd, snap, cfg, rev, &r)
                 }
                 r.timings.releaseToActionMs = round1(ms(since: t0))
