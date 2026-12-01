@@ -22,7 +22,7 @@ final class TreeWalkTests: XCTestCase {
         for i in 0..<history {                  // scrolled-off replies above the window, each with 3 children
             let id = 100 + i * 10
             left.append(id)
-            t.frames[id] = AXRect(x: 0, y: -10_000 + Double(i) * 10, width: 500, height: 8)
+            t.frames[id] = AXRect(x: 0, y: -10_000 + Double(i) * 4, width: 500, height: 3)
             t.kids[id] = [id + 1, id + 2, id + 3]
         }
         left.append(5)                           // the left composer's Send, on screen
@@ -65,18 +65,61 @@ final class TreeWalkTests: XCTestCase {
 
     // MARK: tie-break
 
-    /// window(0) → channel form(1) → [text 2, send 3]; thread form(4) → [text 5, send 6]
-    let parent: [Int?] = [nil, 0, 1, 1, 0, 4, 4]
-
-    func testIdenticalControlsResolveToTheFocusedComposer() {
-        XCTAssertEqual(TreeWalk.breakTie(labels: ["Send message", "Send message"], nodes: [3, 6], focused: 5, parent: parent), 6)
-        XCTAssertEqual(TreeWalk.breakTie(labels: ["Send message", "Send message"], nodes: [3, 6], focused: 2, parent: parent), 3)
+    /// window(0) → channel pane(1) → [search 7, channel form(8) → [text 2, send 3]];
+    ///              thread form(4) → [text 5, send 6]
+    let parent: [Int?] = [nil, 0, 8, 8, 0, 4, 4, 1, 1]
+    let inputs = [false, false, true, false, false, true, false, true, false]
+    func tie(_ focused: Int?, _ labels: [String] = ["Send message", "Send message"]) -> Int? {
+        TreeWalk.breakTie(labels: labels, nodes: [3, 6], focused: focused, parent: parent, isTextInput: inputs)
     }
 
-    func testNoTieBreakWithoutFocusOrForDifferentWordsOrEvenDistance() {
-        XCTAssertNil(TreeWalk.breakTie(labels: ["Send message", "Send message"], nodes: [3, 6], focused: nil, parent: parent))
-        XCTAssertNil(TreeWalk.breakTie(labels: ["Bat", "Hat"], nodes: [3, 6], focused: 5, parent: parent))
-        // Focus on the window itself: both are equally close.
-        XCTAssertNil(TreeWalk.breakTie(labels: ["Send message", "Send message"], nodes: [3, 6], focused: 0, parent: parent))
+    func testIdenticalControlsResolveToTheFocusedComposer() {
+        XCTAssertEqual(tie(5), 6)
+        XCTAssertEqual(tie(2), 3)
+    }
+
+    func testNoTieBreakOutsideAComposer() {
+        XCTAssertNil(tie(nil))
+        XCTAssertNil(tie(5, ["Bat", "Hat"]))
+        XCTAssertNil(tie(0), "focus on the window")
+        // Focus in the channel's search box: it shares the channel pane with
+        // the channel Send, but that pane holds two text boxes.
+        XCTAssertNil(tie(7))
+    }
+
+    // MARK: probe budget on wide lists
+
+    func testWideHistoryIsSearchedNotScanned() {
+        var t = Tree()
+        let n = 50_000
+        t.kids[0] = [1, 2]                      // history list, then composer
+        t.frames[1] = AXRect(x: 0, y: 0, width: 1000, height: 700)
+        var hist: [Int] = []
+        for i in 0..<n {                         // only the last 20 are on screen
+            let id = 10 + i
+            hist.append(id)
+            t.frames[id] = AXRect(x: 0, y: 700 - Double(n - i) * 35, width: 1000, height: 30)
+        }
+        t.kids[1] = hist
+        t.frames[2] = AXRect(x: 0, y: 720, width: 1000, height: 60)
+        t.kids[2] = [3]
+        t.frames[3] = AXRect(x: 950, y: 740, width: 32, height: 32)
+        var probes = 0
+        let w = TreeWalk.walk(root: 0, children: { t.kids[$0] ?? [] }, frame: { probes += 1; return t.frames[$0] },
+                              window: AXRect(x: 0, y: 0, width: 1000, height: 800), maxNodes: 4_000, maxDepth: 60)
+        let ids = Set(w.visits.map(\.element))
+        XCTAssertTrue(ids.contains(3), "composer Send reached")
+        XCTAssertTrue(ids.contains(10 + n - 1), "newest reply reached")
+        XCTAssertLessThan(probes, 100, "binary search, not 50,000 frame reads")
+    }
+
+    func testFrameReadsNeverExceedTheNodeBudget() {
+        var t = Tree()                           // unordered wide list: no search, so a bounded scan
+        t.kids[0] = Array(1...20_000)
+        for i in 1...20_000 { t.frames[i] = AXRect(x: 0, y: i % 2 == 0 ? -500 : 100, width: 10, height: 10) }
+        var probes = 0
+        _ = TreeWalk.walk(root: 0, children: { t.kids[$0] ?? [] }, frame: { probes += 1; return t.frames[$0] },
+                          window: AXRect(x: 0, y: 0, width: 1000, height: 800), maxNodes: 4_000, maxDepth: 60)
+        XCTAssertLessThanOrEqual(probes, 4_000)
     }
 }

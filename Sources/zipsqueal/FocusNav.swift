@@ -27,7 +27,8 @@ extension Actions {
         if m.isAmbiguous {
             let tied = [m.candidate] + m.contenders
             if let best = TreeWalk.breakTie(labels: tied.map(\.label), nodes: tied.map(\.payload),
-                                            focused: s.focusedIndex, parent: s.nodes.map(\.parent)) {
+                                            focused: s.focusedIndex, parent: s.nodes.map(\.parent),
+                                            isTextInput: s.nodes.map(\.isTextInput)) {
                 chosen = best
             } else {
                 let labels = tied.prefix(5).map { "\"\($0.label)\"" }.joined(separator: ", ")

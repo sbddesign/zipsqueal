@@ -21,6 +21,11 @@ public enum TreeWalk {
     ///   still hold visible children).
     /// - Returns: the visits (parents always before their children) and
     ///   whether a limit cut the walk short.
+    /// Children lists longer than this are searched, not scanned: a chat
+    /// history is ordered top to bottom, so a binary search on y finds the
+    /// visible run in O(log n) frame reads.
+    public static let scanLimit = 32
+
     public static func walk<Element>(
         root: Element,
         children: (Element) -> [Element],
@@ -32,19 +37,66 @@ public enum TreeWalk {
         var visits: [Visit<Element>] = []
         var deferred: [(Element, Int, Int?)] = []
         var truncated = false
+        // Frame reads are AX round trips too: bounded like visits.
+        var probesLeft = maxNodes
 
-        func offscreen(_ e: Element) -> Bool {
-            guard let window, let f = frame(e), !f.isEmpty else { return false }
+        func probe(_ e: Element) -> AXRect? {
+            guard probesLeft > 0 else { return nil }
+            probesLeft -= 1
+            return frame(e)
+        }
+        func offscreen(_ f: AXRect?) -> Bool {
+            guard let window, let f, !f.isEmpty else { return false }
             return f.intersection(window) == nil
+        }
+
+        /// Which children to set aside. Short lists are scanned; long ones
+        /// are binary-searched for the run that overlaps the window
+        /// vertically. A missing frame, or a list that isn't ordered top to
+        /// bottom, falls back to a scan (still bounded by `probesLeft`).
+        func setAside(_ kids: [Element]) -> [Bool] {
+            guard let window else { return kids.map { _ in false } }
+            if kids.count > scanLimit {
+                var cache: [Int: AXRect] = [:]
+                var ok = true
+                func f(_ i: Int) -> AXRect? {
+                    if let c = cache[i] { return c }
+                    guard let r = probe(kids[i]), !r.isEmpty else { ok = false; return nil }
+                    cache[i] = r
+                    return r
+                }
+                func lowerBound(_ pred: (AXRect) -> Bool) -> Int {
+                    var lo = 0, hi = kids.count
+                    while lo < hi, ok {
+                        let mid = (lo + hi) / 2
+                        guard let r = f(mid) else { break }
+                        if pred(r) { hi = mid } else { lo = mid + 1 }
+                    }
+                    return lo
+                }
+                let first = lowerBound { $0.maxY > window.y }
+                let end = lowerBound { $0.y >= window.maxY }
+                // Every frame read must agree with the split; if one doesn't,
+                // the list isn't ordered top to bottom: scan instead.
+                let consistent = cache.allSatisfy { i, r in
+                    i < first ? r.maxY <= window.y : i >= end ? r.y >= window.maxY : true
+                }
+                if ok, first <= end, consistent {
+                    return kids.indices.map { $0 < first || $0 >= end }
+                }
+            }
+            return kids.map { offscreen(probe($0)) }
         }
 
         func visit(_ e: Element, _ depth: Int, _ parent: Int?, deferring: Bool) {
             if visits.count >= maxNodes || depth > maxDepth { truncated = true; return }
             let me = visits.count
             visits.append(Visit(element: e, depth: depth, parent: parent))
-            for kid in children(e) {
+            let kids = children(e)
+            let aside = deferring ? setAside(kids) : kids.map { _ in false }
+            for (k, kid) in kids.enumerated() {
                 if visits.count >= maxNodes { truncated = true; return }
-                if deferring, offscreen(kid) {
+                if aside[k] {
                     deferred.append((kid, depth + 1, me))
                 } else {
                     visit(kid, depth + 1, me, deferring: deferring)
@@ -63,35 +115,43 @@ public enum TreeWalk {
     }
 
     /// For an ambiguous click or select: of `candidates` (node indices),
-    /// the one that shares the deepest ancestor with `focused`, or nil when
-    /// focus is unknown or two candidates tie for it. In Buzz, two "Send
-    /// message" buttons (channel and thread composer) tie on their label;
-    /// the one in the composer you are typing in shares the form with the
-    /// focused text box, so it wins.
-    public static func nearestToFocus(_ candidates: [Int], focused: Int?, parent: [Int?]) -> Int? {
-        guard let focused, candidates.count > 1 else { return nil }
+    /// the one in the same composer as the focused text box, or nil. In Buzz
+    /// two "Send message" buttons (channel and thread composer) tie on their
+    /// label. The winner is the candidate whose lowest common ancestor with
+    /// focus is deepest, and only when that ancestor is a composer-sized
+    /// group: it holds no text box but the focused one and none of the other
+    /// candidates. Focus in a search box beside a composer shares only the
+    /// whole pane (which holds two text boxes), so it stays ambiguous.
+    public static func nearestToFocus(_ candidates: [Int], focused: Int?, parent: [Int?], isTextInput: [Bool]) -> Int? {
+        guard let focused, candidates.count > 1, isTextInput[focused] else { return nil }
         func ancestors(_ i: Int) -> [Int] {
             var out: [Int] = [], cur: Int? = i
             while let c = cur { out.append(c); cur = parent[c] }
             return out.reversed() // root first
         }
         let f = ancestors(focused)
-        let shared = candidates.map { c -> Int in
+        let lca = candidates.map { c -> Int in
             let a = ancestors(c)
             var n = 0
             while n < a.count, n < f.count, a[n] == f[n] { n += 1 }
-            return n
+            return f[n - 1]
         }
-        guard let best = shared.max(), shared.filter({ $0 == best }).count == 1 else { return nil }
-        return candidates[shared.firstIndex(of: best)!]
+        let depth = lca.map { f.firstIndex(of: $0)! }
+        guard let best = depth.max(), depth.filter({ $0 == best }).count == 1 else { return nil }
+        let k = depth.firstIndex(of: best)!
+        let group = lca[k]
+        func inside(_ i: Int) -> Bool { ancestors(i).contains(group) }
+        let inputs = isTextInput.indices.filter { isTextInput[$0] && inside($0) }
+        guard inputs == [focused], candidates.filter(inside) == [candidates[k]] else { return nil }
+        return candidates[k]
     }
 
     /// The tie-break for an ambiguous match, by node index. Only identical
     /// controls are broken: every tied label must read the same (two "Send
     /// message" buttons), never two different words that sound alike.
-    public static func breakTie(labels: [String], nodes: [Int], focused: Int?, parent: [Int?]) -> Int? {
+    public static func breakTie(labels: [String], nodes: [Int], focused: Int?, parent: [Int?], isTextInput: [Bool]) -> Int? {
         let words = Set(labels.map { Normalize.words($0) })
         guard words.count == 1 else { return nil }
-        return nearestToFocus(nodes, focused: focused, parent: parent)
+        return nearestToFocus(nodes, focused: focused, parent: parent, isTextInput: isTextInput)
     }
 }
