@@ -115,6 +115,8 @@ struct AXNode: @unchecked Sendable {
     let parent: Int?
 
     var pressable: Bool { actions.contains(kAXPressAction) }
+    /// A form: native AXForm, or a web <form> (WebKit: AXGroup, AXLandmarkForm).
+    var isForm: Bool { role == "AXForm" || subrole == "AXLandmarkForm" }
     var isTextInput: Bool {
         textInputRoles.contains(role) || subrole == "AXSearchField"
     }
@@ -148,12 +150,17 @@ struct AXSnapshot: @unchecked Sendable {
     /// Labeled pressables for `click`, minus wrappers: when a pressable
     /// group and the button inside it share a label (common in Electron and
     /// web trees), they are one control, so keep only the innermost.
-    var clickTargets: [AXNode] {
-        clickTargetIndices(labels: nodes.map(\.label), pressable: nodes.map(\.pressable), parent: nodes.map(\.parent))
-            .map { nodes[$0] }
+    var clickTargets: [AXNode] { clickTargetIndices.map { nodes[$0] } }
+
+    /// Node indices of `clickTargets`, in the same order.
+    var clickTargetIndices: [Int] {
+        ZipsquealCore.clickTargetIndices(labels: nodes.map(\.label), pressable: nodes.map(\.pressable), parent: nodes.map(\.parent))
     }
 
     var textInputs: [AXNode] { nodes.filter(\.isTextInput) }
+
+    /// Index of the press-time focused element in `nodes`, if walked.
+    var focusedIndex: Int? { focused.flatMap { f in nodes.firstIndex { $0.element == f } } }
 
     static let maxNodes = 4000
     static let maxDepth = 60
@@ -174,7 +181,15 @@ struct AXSnapshot: @unchecked Sendable {
         var nodes: [AXNode] = []
         var truncated = false
         if let window {
-            truncated = walk(window, depth: 0, parent: nil, into: &nodes)
+            // On-screen subtrees first, so a long scrolled-off list can't use
+            // up the budget before a later pane (TreeWalk).
+            let w = TreeWalk.walk(root: window, children: { $0.children }, frame: { $0.frame },
+                                  window: window.frame, maxNodes: maxNodes, maxDepth: maxDepth)
+            nodes = w.visits.map { v in
+                AXNode(element: v.element, role: v.element.role, subrole: v.element.subrole, label: v.element.label,
+                       actions: v.element.actions, depth: v.depth, parent: v.parent)
+            }
+            truncated = w.truncated
         }
         let ms = Double(DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1e6
         return AXSnapshot(app: app, window: window, windowTitles: titles, nodes: nodes, truncated: truncated, elapsedMs: ms,
@@ -186,20 +201,6 @@ struct AXSnapshot: @unchecked Sendable {
         take(app: app, focusedAtPress: app.flatMap { AXElement.app($0.processIdentifier).element(kAXFocusedUIElementAttribute) })
     }
 
-    /// Depth-first, so `nodes` is in tree (roughly reading/tab) order.
-    /// Returns true if a limit cut the walk short.
-    private static func walk(_ el: AXElement, depth: Int, parent: Int?, into nodes: inout [AXNode]) -> Bool {
-        if nodes.count >= maxNodes || depth > maxDepth { return true }
-        let me = nodes.count
-        nodes.append(AXNode(element: el, role: el.role, subrole: el.subrole, label: el.label,
-                            actions: el.actions, depth: depth, parent: parent))
-        var cut = false
-        for kid in el.children {
-            if walk(kid, depth: depth + 1, parent: me, into: &nodes) { cut = true }
-            if nodes.count >= maxNodes { return true }
-        }
-        return cut
-    }
 }
 
 enum AXFlags {

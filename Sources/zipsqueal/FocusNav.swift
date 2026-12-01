@@ -23,16 +23,24 @@ extension Actions {
         r.matched = m.candidate.label
         r.score = (m.score * 1000).rounded() / 1000
         r.runnerUp = m.runnerUp?.label
+        var chosen = m.candidate.payload
         if m.isAmbiguous {
-            let labels = ([m.candidate] + m.contenders).prefix(5).map { "\"\($0.label)\"" }.joined(separator: ", ")
-            r.result = "ambiguous: \(1 + m.contenders.count) matches (\(labels)); nothing done"
-            return
+            let tied = [m.candidate] + m.contenders
+            if let best = TreeWalk.breakTie(labels: tied.map(\.label), nodes: tied.map(\.payload),
+                                            focused: s.focusedIndex, parent: s.nodes.map(\.parent),
+                                            isForm: s.nodes.map(\.isForm)) {
+                chosen = best
+            } else {
+                let labels = tied.prefix(5).map { "\"\($0.label)\"" }.joined(separator: ", ")
+                r.result = "ambiguous: \(1 + m.contenders.count) matches (\(labels)); nothing done"
+                return
+            }
         }
         guard let app = s.app, focusedApp()?.processIdentifier == app.processIdentifier else {
             r.result = "cancelled: front app changed since key press; nothing selected"
             return
         }
-        let i = m.candidate.payload
+        let i = chosen
         let node = s.nodes[i]
         let axApp = AXElement.app(app.processIdentifier)
 
