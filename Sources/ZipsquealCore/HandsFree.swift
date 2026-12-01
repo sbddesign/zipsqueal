@@ -163,9 +163,8 @@ public struct HandsFreeSession: Equatable, Sendable {
             return .run(command)
         }
         let t = text.trimmingCharacters(in: .whitespaces)
-        let lead: String = if case .dictation = last { " " } else { "" }
         last = .dictation(endedSentence: t.last.map { ".!?".contains($0) } ?? false)
-        return .run(.type(text: lead + t))
+        return .run(.type(text: t)) // spacing: TypingContinuity, by destination
     }
 
     /// The held phrase and the one after it, transcribed together, are
@@ -178,9 +177,8 @@ public struct HandsFreeSession: Equatable, Sendable {
         guard case let .dictation(text) = dictation else { return .ignore }
         let t = text.trimmingCharacters(in: .whitespaces)
         guard !t.isEmpty else { return .ignore }
-        let lead: String = if case .dictation = last { " " } else { "" }
         last = .dictation(endedSentence: t.last.map { ".!?".contains($0) } ?? false)
-        return .type(lead + t)
+        return .type(t) // spacing: TypingContinuity, by destination
     }
 
     /// Commands that act; no-match, empty and dictation don't.
@@ -282,6 +280,8 @@ public struct HandsFreeEngine: Equatable, Sendable {
 /// after speaking, so it can't vouch for that audio.
 public struct FocusTimeline<E: Equatable> {
     public struct Observation: Equatable {
+        /// The chunk this read vouches for: samples [fromSample, sample).
+        public var fromSample: Int
         /// Samples received when the chunk was captured.
         public var sample: Int
         /// Monotonic ms when the chunk was captured, and when the focus read
@@ -291,7 +291,8 @@ public struct FocusTimeline<E: Equatable> {
         public var readStartMs: Double
         public var readEndMs: Double
         public var value: E
-        public init(sample: Int, capturedMs: Double, readStartMs: Double, readEndMs: Double, value: E) {
+        public init(fromSample: Int, sample: Int, capturedMs: Double, readStartMs: Double, readEndMs: Double, value: E) {
+            self.fromSample = fromSample
             self.sample = sample
             self.capturedMs = capturedMs
             self.readStartMs = readStartMs
@@ -315,9 +316,62 @@ public struct FocusTimeline<E: Equatable> {
     /// The target for speech starting at `sample`: the read taken for the
     /// chunk that delivered it, if that read was prompt.
     public static func target(at sample: Int, in log: [Observation]) -> Target {
-        guard let o = log.first(where: { $0.sample >= sample }) else { return .missing }
+        // Only the read for the chunk that holds `sample` vouches for it: a
+        // chunk whose read was skipped (#47: reader busy) has none.
+        guard let o = log.first(where: { $0.sample > sample }), o.fromSample <= sample else { return .missing }
         return max(o.readStartMs, o.readEndMs) - o.capturedMs <= maxDelayMs ? .found(o.value) : .late
     }
+}
+
+/// Paces the session's focus reads (#47 review): at most one read is
+/// outstanding, a read already too late when its turn comes is dropped
+/// before any AX call, and the audio of a chunk without a read has no
+/// target (so its phrase is refused, never guessed).
+public final class FocusReadPacer: @unchecked Sendable {
+    private let lock = NSLock()
+    private var inFlight = false
+    public private(set) var skipped = 0
+    public private(set) var dropped = 0
+    public init() {}
+
+    /// On each pump: whether to queue a read for this chunk.
+    public func shouldSubmit() -> Bool {
+        lock.withLock {
+            if inFlight { skipped += 1; return false }
+            inFlight = true
+            return true
+        }
+    }
+
+    /// When the queued read gets its turn: false = too late, don't read.
+    public func begin(capturedMs: Double, nowMs: Double) -> Bool {
+        lock.withLock {
+            if nowMs - capturedMs > FocusTimeline<Int>.maxDelayMs {
+                inFlight = false
+                dropped += 1
+                return false
+            }
+            return true
+        }
+    }
+
+    public func finish() { lock.withLock { inFlight = false } }
+}
+
+/// The space between pieces of typed text (#46, #47 review): only when the
+/// last *successful* insertion went into this same element, so text in a
+/// fresh field, or after a refused insertion, starts clean.
+public struct TypingContinuity<E: Equatable>: Sendable where E: Sendable {
+    private var lastTarget: E?
+    public init() {}
+    public func separator(for target: E?) -> String {
+        guard let target, let lastTarget, target == lastTarget else { return "" }
+        return " "
+    }
+    /// After an insertion: `target` on success, nil when it was refused or failed.
+    public mutating func inserted(into target: E?) { lastTarget = target }
+    /// A command that isn't typing ran: the next text starts fresh.
+    public mutating func commandRan() { lastTarget = nil }
 }
 
 /// Whether a phrase result reaches the readout (#41 review): a stopped

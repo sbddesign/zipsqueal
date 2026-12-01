@@ -863,6 +863,9 @@ final class AppController: NSObject, NSApplicationDelegate {
         var targetProblem = ""
         let mode: Mode
         var idleSeconds = 0.0
+        let pacer = FocusReadPacer()
+        /// Spacing between typed pieces, by destination (only on `work`).
+        var typing = TypingContinuity<AXElement>()
         private let lock = NSLock()
         private var _ended = false
         private var focusLog: [FocusTimeline<FocusSample>.Observation] = []
@@ -970,21 +973,26 @@ final class AppController: NSObject, NSApplicationDelegate {
         guard let st = session, !st.ended, let detector = voiceDetector else { return }
         let fresh = recorder.drain()
         guard !fresh.isEmpty else { return }
+        let from = st.receivedOnMain
         st.receivedOnMain += fresh.count
         let mark = st.receivedOnMain
         let captured = Double(monotonicMs())
-        focusQueue.async {
+        // One read at a time (#47): a slow AX app can't pile reads up over a
+        // long session. A chunk without a read has no target.
+        if st.pacer.shouldSubmit() { focusQueue.async {
+            defer { st.pacer.finish() }
             guard !st.ended else { return }
             // When the read starts decides whether it can vouch for this audio.
             let started = Double(monotonicMs())
+            guard st.pacer.begin(capturedMs: captured, nowMs: started) else { return } // already too late: no AX call
             let app = Actions.focusedApp()
             let ax = app.map { AXElement.app($0.processIdentifier) }
             let s = FocusSample(app: app, focus: ax.map { $0.focusRead(pressTime: true) },
                                 window: ax?.element(kAXFocusedWindowAttribute))
             // After every AX call: a read that stalled may have seen a later field.
             let finished = Double(monotonicMs())
-            st.recordFocus(.init(sample: mark, capturedMs: captured, readStartMs: started, readEndMs: finished, value: s))
-        }
+            st.recordFocus(.init(fromSample: from, sample: mark, capturedMs: captured, readStartMs: started, readEndMs: finished, value: s))
+        } }
         let cfg = config
         sessionQueue.async { [weak self] in
             guard let self, !st.ended else { return }
@@ -1084,7 +1092,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     /// On `sessionQueue`: carry out a decision on `work`, logged and shown
     /// like a push-to-talk utterance. Checks `ended` right before acting.
     private func act(_ st: SessionState, _ d: HandsFreeSession.Decision, text: String, audio: [Float], _ cfg: Config) {
-        let cmd: Command
+        var cmd: Command
         switch d {
         case let .run(c): cmd = c
         case let .type(t): cmd = .dictation(text: t)
@@ -1117,7 +1125,17 @@ final class AppController: NSObject, NSApplicationDelegate {
                 } else if st.ended {
                     r.result = "cancelled: hands-free ended; nothing done"
                 } else {
+                    // Typed text continues earlier text only in the same element.
+                    switch cmd {
+                    case let .dictation(t): cmd = .dictation(text: st.typing.separator(for: focused) + t)
+                    case let .type(t): cmd = .type(text: st.typing.separator(for: focused) + t)
+                    default: break
+                    }
                     self.runOnWork(cmd, snap, cfg, rev, &r)
+                    switch cmd {
+                    case .dictation, .type: st.typing.inserted(into: r.result.hasPrefix("ok") ? focused : nil)
+                    default: st.typing.commandRan()
+                    }
                 }
                 r.timings.releaseToActionMs = round1(ms(since: t0))
             } else {
