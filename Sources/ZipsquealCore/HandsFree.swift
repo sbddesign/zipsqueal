@@ -329,33 +329,35 @@ public struct FocusTimeline<E: Equatable> {
 /// target (so its phrase is refused, never guessed).
 public final class FocusReadPacer: @unchecked Sendable {
     private let lock = NSLock()
-    private var inFlight = false
+    /// The reservation in flight, if any; each has its own id so a late
+    /// release of an old one can't free a newer one (#47 review).
+    private var current: Int?
+    private var nextID = 0
     public private(set) var skipped = 0
     public private(set) var dropped = 0
     public init() {}
 
-    /// On each pump: whether to queue a read for this chunk.
-    public func shouldSubmit() -> Bool {
+    /// On each pump: a reservation for this chunk's read, or nil (one is out).
+    public func shouldSubmit() -> Int? {
         lock.withLock {
-            if inFlight { skipped += 1; return false }
-            inFlight = true
-            return true
+            if current != nil { skipped += 1; return nil }
+            nextID += 1
+            current = nextID
+            return nextID
         }
     }
 
     /// When the queued read gets its turn: false = too late, don't read.
-    public func begin(capturedMs: Double, nowMs: Double) -> Bool {
+    /// Doesn't release: `finish` is the only release path.
+    public func begin(_ id: Int, capturedMs: Double, nowMs: Double) -> Bool {
         lock.withLock {
-            if nowMs - capturedMs > FocusTimeline<Int>.maxDelayMs {
-                inFlight = false
-                dropped += 1
-                return false
-            }
-            return true
+            guard nowMs - capturedMs <= FocusTimeline<Int>.maxDelayMs else { dropped += 1; return false }
+            return current == id
         }
     }
 
-    public func finish() { lock.withLock { inFlight = false } }
+    /// Releases reservation `id`; a no-op for any other (already released) id.
+    public func finish(_ id: Int) { lock.withLock { if current == id { current = nil } } }
 }
 
 /// The space between pieces of typed text (#46, #47 review): only when the
@@ -368,10 +370,13 @@ public struct TypingContinuity<E: Equatable>: Sendable where E: Sendable {
         guard let target, let lastTarget, target == lastTarget else { return "" }
         return " "
     }
-    /// After an insertion: `target` on success, nil when it was refused or failed.
-    public mutating func inserted(into target: E?) { lastTarget = target }
-    /// A command that isn't typing ran: the next text starts fresh.
-    public mutating func commandRan() { lastTarget = nil }
+    /// After every phrase's action, whatever happened (#47 review): only a
+    /// typing action that succeeded into a known element keeps continuity;
+    /// a refusal (missing focus, no permission), a failure or any other
+    /// command starts the next text clean.
+    public mutating func record(typing: Bool, succeeded: Bool, target: E?) {
+        lastTarget = typing && succeeded ? target : nil
+    }
 }
 
 /// Whether a phrase result reaches the readout (#41 review): a stopped

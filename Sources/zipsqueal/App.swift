@@ -979,12 +979,12 @@ final class AppController: NSObject, NSApplicationDelegate {
         let captured = Double(monotonicMs())
         // One read at a time (#47): a slow AX app can't pile reads up over a
         // long session. A chunk without a read has no target.
-        if st.pacer.shouldSubmit() { focusQueue.async {
-            defer { st.pacer.finish() }
+        if let id = st.pacer.shouldSubmit() { focusQueue.async {
+            defer { st.pacer.finish(id) } // the only release of this reservation
             guard !st.ended else { return }
             // When the read starts decides whether it can vouch for this audio.
             let started = Double(monotonicMs())
-            guard st.pacer.begin(capturedMs: captured, nowMs: started) else { return } // already too late: no AX call
+            guard st.pacer.begin(id, capturedMs: captured, nowMs: started) else { return } // already too late: no AX call
             let app = Actions.focusedApp()
             let ax = app.map { AXElement.app($0.processIdentifier) }
             let s = FocusSample(app: app, focus: ax.map { $0.focusRead(pressTime: true) },
@@ -1110,8 +1110,13 @@ final class AppController: NSObject, NSApplicationDelegate {
             r.target = cmd.target
             r.timings.audioMs = round1(Double(audio.count) / Recorder.sampleRate * 1000)
             r.audioPeakRMS = (AudioGate.peakRMS(audio, sampleRate: Recorder.sampleRate) * 10000).rounded() / 10000
+            let focused: AXElement? = if case let .element(e)? = target?.focus { e } else { nil }
+            defer {
+                // Once, after every path (refused, failed, done): spacing for the next text.
+                let typing: Bool = switch cmd { case .dictation, .type: true; default: false }
+                st.typing.record(typing: typing, succeeded: r.result.hasPrefix("ok"), target: focused)
+            }
             if let target {
-                let focused: AXElement? = if case let .element(e)? = target.focus { e } else { nil }
                 var snap = AXSnapshot.take(app: target.app, focusedAtPress: focused)
                 snap.windowAtPress = target.window
                 snap.focusReadAtPress = target.focus
@@ -1132,10 +1137,6 @@ final class AppController: NSObject, NSApplicationDelegate {
                     default: break
                     }
                     self.runOnWork(cmd, snap, cfg, rev, &r)
-                    switch cmd {
-                    case .dictation, .type: st.typing.inserted(into: r.result.hasPrefix("ok") ? focused : nil)
-                    default: st.typing.commandRan()
-                    }
                 }
                 r.timings.releaseToActionMs = round1(ms(since: t0))
             } else {
