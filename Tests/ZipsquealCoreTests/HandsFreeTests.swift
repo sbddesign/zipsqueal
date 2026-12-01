@@ -95,10 +95,25 @@ final class HandsFreeSessionTests: XCTestCase {
         XCTAssertEqual(decide(&s, "[BLANK_AUDIO]"), .ignore)
     }
 
+    // #46: "type, I am dictating…" then "I switched…" came out "mode.I switched".
+    func testTypedTextIsSeparatedFromWhatFollows() {
+        var s = HandsFreeSession()
+        XCTAssertEqual(decide(&s, "type, I am dictating this from hands-free mode."), .run(.type(text: "I am dictating this from hands-free mode.")))
+        XCTAssertEqual(decide(&s, "I switched over here from Brave."), .type(" I switched over here from Brave."))
+        XCTAssertEqual(decide(&s, "Type hello"), .hold(.type(text: "hello")), "a type command after text waits like any command")
+        XCTAssertEqual(s.releaseHold(.type(text: "hello")), .run(.type(text: " hello")), "and is separated when it runs")
+        XCTAssertEqual(decide(&s, "and goodbye."), .type(" and goodbye."))
+        // After a non-typing command, no separator is needed.
+        XCTAssertEqual(decide(&s, "Escape."), .hold(.escape))
+        _ = s.releaseHold(.escape)
+        XCTAssertEqual(decide(&s, "Hello again."), .type("Hello again."))
+    }
+
     func testTypeTheWordEscape() {
         var s = HandsFreeSession()
         XCTAssertEqual(decide(&s, "Type the word next."), .run(.type(text: "next.")))
-        XCTAssertEqual(decide(&s, "Type hello world"), .run(.type(text: "hello world")))
+        // Typed text came first, so the next command waits (#46: typed text counts as text).
+        XCTAssertEqual(decide(&s, "Type hello world"), .hold(.type(text: "hello world")))
     }
 }
 
@@ -158,8 +173,14 @@ final class HandsFreeEngineTests: XCTestCase {
     }
 
     // #41 review 2: a one-frame burst during a hold can't wedge the session.
+    private func withIdle() -> HandsFreeEngine {
+        var r = HandsFreeSession.Settings()
+        r.idleTimeoutMs = 20_000
+        return HandsFreeEngine(session: r)
+    }
+
     func testBurstDuringAHoldStillReleasesAndIdles() {
-        var e = HandsFreeEngine()
+        var e = withIdle()
         var first = true
         let ev = run(&e, [(0.99, 30), (0, 21), (0, 1), (0.9, 1), (0, 21 * 1000 / 32 + 30)]) { _ in defer { first = false }; return first }
         XCTAssertTrue(ev.contains { $0.1 == .releaseHold }, "the held command still resolves")
@@ -167,8 +188,14 @@ final class HandsFreeEngineTests: XCTestCase {
         XCTAssertFalse(e.merging)
     }
 
-    func testIdleIsReportedOnceAndNotDuringAHold() {
+    func testNoIdleTimeoutByDefault() {
+        // #46: the owner wants sessions to stay on; silence alone never ends one.
         var e = HandsFreeEngine()
+        XCTAssertTrue(run(&e, [(0, 3_600_000 / 32)]).isEmpty)
+    }
+
+    func testIdleIsReportedOnceAndNotDuringAHold() {
+        var e = withIdle()
         let ev = run(&e, [(0, 21_000 / 32 + 40)])
         XCTAssertEqual(ev.filter { $0.1 == .idle }.count, 1)
     }

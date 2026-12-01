@@ -154,13 +154,12 @@ final class PushToTalkTests: XCTestCase {
         XCTAssertFalse(p.inSession)
         _ = p.keyUp(.command)
         XCTAssertEqual(p.keyDown(.command, now: 3), .startSession(.command), "the next press opens a new one")
-        XCTAssertEqual(p.tick(now: 3 + 599), .none)
-        XCTAssertEqual(p.tick(now: 3 + 600), .endSession(.command, timedOut: true), "hard cap: 10 min by default")
-        XCTAssertFalse(p.inSession)
+        XCTAssertEqual(p.tick(now: 3 + 86_400), .none, "#46: no time limit by default")
+        XCTAssertTrue(p.inSession)
     }
 
     func testSessionCapIsConfigurable() {
-        var p = PushToTalk(dictation: .session(maxSeconds: 120))
+        var p = PushToTalk(dictation: .session(maxSeconds: 120, idleSeconds: 0))
         XCTAssertEqual(p.keyDown(.dictation, now: 0), .startSession(.dictation))
         XCTAssertEqual(p.tick(now: 119), .none)
         XCTAssertEqual(p.tick(now: 120), .endSession(.dictation, timedOut: true))

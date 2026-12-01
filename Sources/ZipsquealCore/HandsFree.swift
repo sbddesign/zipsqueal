@@ -94,8 +94,9 @@ public struct PhraseSegmenter: Equatable, Sendable {
 /// What a session does with each transcribed phrase.
 public struct HandsFreeSession: Equatable, Sendable {
     public struct Settings: Equatable, Sendable {
-        /// No speech for this long ends the session (owner, #31).
-        public var idleTimeoutMs = 20_000
+        /// No speech for this long ends the session; 0 = never (owner, #46:
+        /// sessions stay on until ended by key, Esc or voice).
+        public var idleTimeoutMs = 0
         /// A lone command right after a dictated phrase waits
         /// this long (from the end of its speech) for the sentence to go on.
         public var holdMs = 800
@@ -142,16 +143,29 @@ public struct HandsFreeSession: Equatable, Sendable {
             // can't say whether the sentence was finished: after any typed
             // phrase, a lone command waits to see if speech goes on.
             if case .dictation = last { return .hold(command) }
-            last = .command
-            return .run(command)
+            return run(command)
         }
         return typeDictation(dictation)
     }
 
     /// The held command was left alone for `holdMs`: run it.
     public mutating func releaseHold(_ command: Command) -> Decision {
-        last = .command
-        return .run(command)
+        run(command)
+    }
+
+    /// A command runs. "type …" is typed text too (#46: the owner's
+    /// "type, I am dictating…" then "I switched…" came out "mode.I
+    /// switched"): it gets the separator after earlier typed text, and the
+    /// text after it gets one in turn.
+    private mutating func run(_ command: Command) -> Decision {
+        guard case let .type(text) = command else {
+            last = .command
+            return .run(command)
+        }
+        let t = text.trimmingCharacters(in: .whitespaces)
+        let lead: String = if case .dictation = last { " " } else { "" }
+        last = .dictation(endedSentence: t.last.map { ".!?".contains($0) } ?? false)
+        return .run(.type(text: lead + t))
     }
 
     /// The held phrase and the one after it, transcribed together, are
@@ -253,7 +267,7 @@ public struct HandsFreeEngine: Equatable, Sendable {
         case nil:
             break
         }
-        if !idleSent, held == nil, !segmenter.inSpeech, segmenter.idleMs >= session.idleTimeoutMs {
+        if session.idleTimeoutMs > 0, !idleSent, held == nil, !segmenter.inSpeech, segmenter.idleMs >= session.idleTimeoutMs {
             idleSent = true
             out.append(.idle)
         }

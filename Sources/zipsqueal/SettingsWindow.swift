@@ -25,8 +25,12 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         let modePopup = NSPopUpButton(frame: .zero, pullsDown: false)
         let seconds = NSTextField(string: "")
         let secondsLabel = NSTextField(labelWithString: "seconds")
-        /// The "Stop after" row: only shown in press-to-start mode.
+        /// Hands-free only: end after this much silence (0 = never).
+        let idle = NSTextField(string: "0")
+        let idleLabel = NSTextField(labelWithString: "seconds of silence (0 = never)")
+        /// The "Stop after" row: press-to-start and hands-free.
         var secondsRow: NSGridRow?
+        var idleRow: NSGridRow?
         var recording = false
 
         init(title: String, keys: HotkeySpec) {
@@ -39,7 +43,9 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             if modePopup.indexOfSelectedItem == 0 { return .hold }
             guard let n = Double(seconds.stringValue.trimmingCharacters(in: .whitespaces)) else { return nil }
             if modePopup.indexOfSelectedItem == 2 {
-                return HotkeyMode.sessionSecondsRange.contains(n) ? .session(maxSeconds: n) : nil
+                guard let i = Double(idle.stringValue.trimmingCharacters(in: .whitespaces)),
+                      HotkeyMode.validSessionMax(n), HotkeyMode.validSessionIdle(i) else { return nil }
+                return .session(maxSeconds: n, idleSeconds: i)
             }
             guard n >= 1, n <= HotkeyMode.maxAllowedSeconds else { return nil }
             return .toggle(maxSeconds: n)
@@ -55,9 +61,10 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             case let .toggle(max):
                 modePopup.selectItem(at: 1)
                 seconds.stringValue = max.rounded() == max ? String(Int(max)) : String(max)
-            case let .session(max):
+            case let .session(max, idleSeconds):
                 modePopup.selectItem(at: 2)
                 seconds.stringValue = max.rounded() == max ? String(Int(max)) : String(max)
+                idle.stringValue = idleSeconds.rounded() == idleSeconds ? String(Int(idleSeconds)) : String(idleSeconds)
             }
             updateEnabled()
         }
@@ -70,8 +77,11 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
         func updateEnabled() {
             let toggle = modePopup.indexOfSelectedItem != 0 // press-to-start and hands-free both have a cap
+            let session = modePopup.indexOfSelectedItem == 2
             seconds.isEnabled = toggle
             secondsRow?.isHidden = !toggle
+            secondsLabel.stringValue = session ? "seconds (0 = no limit)" : "seconds"
+            idleRow?.isHidden = !session
         }
     }
 
@@ -138,11 +148,17 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             keyLine.spacing = 10
             let secondsLine = NSStackView(views: [row.seconds, row.secondsLabel])
             secondsLine.spacing = 8
+            row.idle.widthAnchor.constraint(equalToConstant: 52).isActive = true
+            row.idle.alignment = .right
+            row.idle.setAccessibilityLabel("\(title): end after this many seconds of silence, 0 for never")
+            let idleLine = NSStackView(views: [row.idle, row.idleLabel])
+            idleLine.spacing = 8
 
             let grid = NSGridView(views: [
                 [label("Shortcut"), keyLine],
                 [label("Mode"), row.modePopup],
                 [label("Stop after"), secondsLine],
+                [label("Silence"), idleLine],
             ])
             grid.rowSpacing = 10
             grid.columnSpacing = 12
@@ -150,6 +166,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             grid.column(at: 0).width = 84
             grid.rowAlignment = .firstBaseline
             row.secondsRow = grid.row(at: 2)
+            row.idleRow = grid.row(at: 3)
 
             let heading = Self.heading(tag: tag, title: title)
             let inner = NSStackView(views: [heading, grid])
@@ -309,13 +326,13 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     }
 
     @objc private func modeChanged(_ sender: NSPopUpButton) {
-        // Each mode has its own cap range: give a sensible default on a switch.
+        // Each mode has its own limits: switching starts from that mode's
+        // defaults (#46: press-to-start's 60 s carried into hands-free).
         for r in rows where r.modePopup === sender {
-            let n = Double(r.seconds.stringValue) ?? 0
-            if sender.indexOfSelectedItem == 2, !HotkeyMode.sessionSecondsRange.contains(n) {
-                r.seconds.stringValue = String(Int(HotkeyMode.defaultSessionSeconds))
-            } else if sender.indexOfSelectedItem == 1, !(1...HotkeyMode.maxAllowedSeconds).contains(n) {
-                r.seconds.stringValue = String(Int(HotkeyMode.defaultMaxSeconds))
+            switch sender.indexOfSelectedItem {
+            case 2: r.seconds.stringValue = "0"; r.idle.stringValue = "0" // hands-free: no limits by default
+            case 1: r.seconds.stringValue = String(Int(HotkeyMode.defaultMaxSeconds))
+            default: break
             }
         }
         rows.forEach { $0.updateEnabled() }
@@ -342,7 +359,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     @objc private func save() {
         stopRecordingKey()
         guard let m0 = rows[0].mode, let m1 = rows[1].mode else {
-            note("Stop after: 1 to \(Int(HotkeyMode.maxAllowedSeconds)) seconds for press-to-start, \(Int(HotkeyMode.sessionSecondsRange.lowerBound)) to \(Int(HotkeyMode.sessionSecondsRange.upperBound)) for hands-free.", error: true)
+            note("Stop after: 1 to \(Int(HotkeyMode.maxAllowedSeconds)) seconds for press-to-start; 0 or \(Int(HotkeyMode.sessionSecondsRange.lowerBound)) to \(Int(HotkeyMode.sessionSecondsRange.upperBound)) for hands-free. Silence: 0 or \(Int(HotkeyMode.sessionIdleRange.lowerBound)) to \(Int(HotkeyMode.sessionIdleRange.upperBound)).", error: true)
             return
         }
         let edit = ConfigEditor.settingHotkeys(in: fileText,

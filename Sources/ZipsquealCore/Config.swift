@@ -182,13 +182,17 @@ public enum HotkeyMode: Equatable, Sendable {
     /// as commands or are typed, split at pauses. Ends on 20 s of silence,
     /// the key again, Esc, "stop listening", or `maxSeconds` (a hard cap so
     /// the mic can't stay open indefinitely, default 10 min).
-    case session(maxSeconds: Double)
+    case session(maxSeconds: Double, idleSeconds: Double)
 
     public static let defaultMaxSeconds = 60.0
     public static let maxAllowedSeconds = 300.0
-    public static let defaultSessionSeconds = 600.0
-    public static let sessionSecondsRange = 60.0...3600.0
-    public static let session = HotkeyMode.session(maxSeconds: defaultSessionSeconds)
+    /// Hands-free limits; 0 = off, and both are off by default (owner,
+    /// #46). The listening indicator is what keeps an open mic visible.
+    public static let sessionSecondsRange = 60.0...86_400.0
+    public static let sessionIdleRange = 5.0...3600.0
+    public static let session = HotkeyMode.session(maxSeconds: 0, idleSeconds: 0)
+    public static func validSessionMax(_ n: Double) -> Bool { n == 0 || sessionSecondsRange.contains(n) }
+    public static func validSessionIdle(_ n: Double) -> Bool { n == 0 || sessionIdleRange.contains(n) }
 
     public var isToggle: Bool { if case .toggle = self { true } else { false } }
 }
@@ -351,7 +355,7 @@ private struct Validator {
                     if let s = raw as? String {
                         keysText = s
                     } else if let o = raw as? [String: Any] {
-                        checkKeys(o, ["keys", "mode", "maxSeconds"], p)
+                        checkKeys(o, ["keys", "mode", "maxSeconds", "idleSeconds"], p)
                         keysPath = "\(p).keys"
                         if let s = o["keys"] as? String { keysText = s } else { issue(keysPath, "must be a string like \"option+space\"") }
                         var mode = HotkeyMode.hold
@@ -365,16 +369,28 @@ private struct Validator {
                             let isBool = CFGetTypeID(m as CFTypeRef) == CFBooleanGetTypeID()
                             if case .toggle = mode, !isBool, let n = (m as? NSNumber)?.doubleValue, n >= 1, n <= HotkeyMode.maxAllowedSeconds {
                                 mode = .toggle(maxSeconds: n)
-                            } else if case .session = mode {
-                                if !isBool, let n = (m as? NSNumber)?.doubleValue, HotkeyMode.sessionSecondsRange.contains(n) {
-                                    mode = .session(maxSeconds: n)
+                            } else if case let .session(_, idle) = mode {
+                                if !isBool, let n = (m as? NSNumber)?.doubleValue, HotkeyMode.validSessionMax(n) {
+                                    mode = .session(maxSeconds: n, idleSeconds: idle)
                                 } else {
-                                    issue("\(p).maxSeconds", "must be a number of seconds from \(Int(HotkeyMode.sessionSecondsRange.lowerBound)) to \(Int(HotkeyMode.sessionSecondsRange.upperBound)) for a session")
+                                    issue("\(p).maxSeconds", "must be 0 (no limit) or \(Int(HotkeyMode.sessionSecondsRange.lowerBound)) to \(Int(HotkeyMode.sessionSecondsRange.upperBound)) seconds for a session")
                                 }
                             } else if case .hold = mode {
                                 issue("\(p).maxSeconds", "only applies to \"mode\": \"toggle\" or \"session\"")
                             } else {
                                 issue("\(p).maxSeconds", "must be a number of seconds from 1 to \(Int(HotkeyMode.maxAllowedSeconds))")
+                            }
+                        }
+                        if let v = o["idleSeconds"] {
+                            let isBool = CFGetTypeID(v as CFTypeRef) == CFBooleanGetTypeID()
+                            if case let .session(max, _) = mode {
+                                if !isBool, let n = (v as? NSNumber)?.doubleValue, HotkeyMode.validSessionIdle(n) {
+                                    mode = .session(maxSeconds: max, idleSeconds: n)
+                                } else {
+                                    issue("\(p).idleSeconds", "must be 0 (never) or \(Int(HotkeyMode.sessionIdleRange.lowerBound)) to \(Int(HotkeyMode.sessionIdleRange.upperBound)) seconds")
+                                }
+                            } else {
+                                issue("\(p).idleSeconds", "only applies to \"mode\": \"session\"")
                             }
                         }
                         c[keyPath: modePath] = mode

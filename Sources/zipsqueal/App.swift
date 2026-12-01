@@ -862,6 +862,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         var target: FocusSample?
         var targetProblem = ""
         let mode: Mode
+        var idleSeconds = 0.0
         private let lock = NSLock()
         private var _ended = false
         private var focusLog: [FocusTimeline<FocusSample>.Observation] = []
@@ -915,7 +916,11 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
         var seg = PhraseSegmenter.Settings()
         seg.threshold = Float(config.voiceThreshold)
-        let st = SessionState(mode: mode, engine: HandsFreeEngine(segmenter: seg))
+        let (cap, idle): (Double, Double) = if case let .session(m, i) = (mode == .command ? config.commandMode : config.dictationMode) { (m, i) } else { (0, 0) }
+        var rules = HandsFreeSession.Settings()
+        rules.idleTimeoutMs = Int(idle * 1000)
+        let st = SessionState(mode: mode, engine: HandsFreeEngine(segmenter: seg, session: rules))
+        st.idleSeconds = idle
         // On the session queue, after anything an earlier session left there:
         // the detector's stream state is only touched from this queue.
         sessionQueue.async { detector.resetStream() }
@@ -924,12 +929,15 @@ final class AppController: NSObject, NSApplicationDelegate {
         self.mode = mode
         setBarMark("◉")
         let key = mode == .command ? hotkeySpec : dictationSpec
-        let cap: Double = if case let .session(m) = (mode == .command ? config.commandMode : config.dictationMode) { m } else { HotkeyMode.defaultSessionSeconds }
-        panel.show("Hands-free: listening\nPause between commands · say \u{201C}stop listening\u{201D}, press \(key) or Esc to end · ends after 20 s of silence or \(Int(cap / 60)) min", state: .listening)
+        var limits: [String] = []
+        if idle > 0 { limits.append("after \(Int(idle)) s of silence") }
+        if cap > 0 { limits.append(cap >= 60 ? "after \(Int(cap / 60)) min" : "after \(Int(cap)) s") }
+        let ends = limits.isEmpty ? "" : " · also ends " + limits.joined(separator: " or ")
+        panel.show("Hands-free: listening\nPause between commands · say \u{201C}stop listening\u{201D}, press \(key) or Esc to end\(ends)", state: .listening)
         // The mic is on for the whole session: a listening line stays on
         // screen whenever no result is showing (the menu bar Z can be behind the notch).
         panel.setPinned(Self.sessionListening, showNow: false)
-        log.note("hands-free session started (\(key), cap \(Int(cap)) s)")
+        log.note("hands-free session started (\(key), cap \(cap > 0 ? "\(Int(cap)) s" : "off"), silence \(idle > 0 ? "\(Int(idle)) s" : "off"))")
         sessionTimer = commonModesTimer(interval: 0.1) { [weak self] in self?.pumpSession() }
         return true
     }
@@ -950,7 +958,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         syncToggleTimer()
         setBarMark(axTrusted ? "" : "⚠")
         panel.setPinned(nil)
-        panel.show(reason == "silence" ? "Hands-free off: 20 s of silence"
+        panel.show(reason == "silence" ? "Hands-free off: \(Int(st.idleSeconds)) s of silence"
                    : reason == "time limit" ? "Hands-free off: session time limit" : "Hands-free off", state: .info)
         log.note("hands-free session ended (\(reason))")
         if bindings.pending != nil { DispatchQueue.main.async { self.applyPendingHotkeys() } }

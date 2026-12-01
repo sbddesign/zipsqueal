@@ -73,7 +73,7 @@ public struct PushToTalk: Equatable, Sendable {
             switch modes[k] ?? .hold {
             case .hold: state = .holding(k)
             case let .toggle(max): state = .toggled(k, since: now, maxSeconds: max)
-            case let .session(max):
+            case let .session(max, _):
                 state = .session(k, since: now, maxSeconds: max)
                 return .startSession(k)
             }
@@ -104,7 +104,7 @@ public struct PushToTalk: Equatable, Sendable {
             state = .idle
             return .finish(k, timedOut: true)
         }
-        if case let .session(k, since, max) = state, now - since >= max {
+        if case let .session(k, since, max) = state, max > 0, now - since >= max { // 0 = no limit
             state = .idle
             return .endSession(k, timedOut: true)
         }
