@@ -40,7 +40,12 @@ final class TreeWalkTests: XCTestCase {
         XCTAssertTrue(w.truncated)
         XCTAssertTrue(ids.contains(5), "left composer Send")
         XCTAssertTrue(ids.contains(6), "right pane Send: a plain depth-first walk never reaches it")
-        XCTAssertEqual(w.visits.count, 1_000)
+        XCTAssertLessThanOrEqual(w.visits.count, 1_000)
+        // On-screen first: both Sends come before any scrolled-off reply.
+        let order = w.visits.map(\.element)
+        let firstReply = order.firstIndex { $0 >= 100 }!
+        XCTAssertLessThan(order.firstIndex(of: 5)!, firstReply)
+        XCTAssertLessThan(order.firstIndex(of: 6)!, firstReply)
     }
 
     func testDeferredSubtreesStillWalkedWithBudgetLeftAndParentsComeFirst() {
@@ -59,8 +64,41 @@ final class TreeWalkTests: XCTestCase {
         var t = Tree()
         t.kids[0] = [1]; t.kids[1] = [2]       // 1 has no frame; 2 is visible
         t.frames[2] = AXRect(x: 10, y: 10, width: 10, height: 10)
-        let w = t.walk(cap: 2)                  // room for exactly root + 1: no reordering past a frameless node
-        XCTAssertEqual(w.visits.map(\.element), [0, 1])
+        let w = t.walk(cap: 5)                  // a frameless container is walked, not set aside
+        XCTAssertEqual(w.visits.map(\.element), [0, 1, 2])
+    }
+
+    func testFirstOfSixtyFourVisibleChildSurvivesASmallBudget() {
+        // Adversarial #48 round 2: 64 siblings, only the first on screen,
+        // a 12-unit budget and another pane after them.
+        var t = Tree()
+        t.kids[0] = [1, 2]
+        t.frames[1] = AXRect(x: 0, y: 0, width: 500, height: 800)
+        t.frames[2] = AXRect(x: 500, y: 0, width: 500, height: 800)
+        t.kids[1] = Array(100..<164)
+        t.frames[100] = AXRect(x: 0, y: 10, width: 500, height: 30)
+        for i in 101..<164 { t.frames[i] = AXRect(x: 0, y: -1_000 - Double(i), width: 500, height: 30) }
+        t.kids[2] = [3]
+        t.frames[3] = AXRect(x: 900, y: 700, width: 32, height: 32)
+        let ids = Set(t.walk(cap: 12).visits.map(\.element))
+        XCTAssertTrue(ids.contains(100), "the visible first child")
+        XCTAssertTrue(ids.contains(3), "the other pane still gets its share")
+    }
+
+    func testFrameReadsAndVisitsShareOneBudget() {
+        var t = Tree()
+        t.kids[0] = [1, 2]
+        t.frames[1] = AXRect(x: 0, y: 0, width: 500, height: 800)
+        t.kids[1] = Array(10..<50_010)          // 50,000 offscreen messages
+        for i in 10..<50_010 { t.frames[i] = AXRect(x: 0, y: -Double(i) * 40, width: 500, height: 30) }
+        t.frames[2] = AXRect(x: 500, y: 0, width: 500, height: 800)
+        t.kids[2] = [3]                          // the composer pane after the history pane
+        t.frames[3] = AXRect(x: 900, y: 700, width: 32, height: 32)
+        var probes = 0
+        let w = TreeWalk.walk(root: 0, children: { t.kids[$0] ?? [] }, frame: { probes += 1; return t.frames[$0] },
+                              window: AXRect(x: 0, y: 0, width: 1000, height: 800), maxNodes: 4_000, maxDepth: 60)
+        XCTAssertLessThanOrEqual(probes + w.visits.count, 4_000)
+        XCTAssertTrue(w.visits.contains { $0.element == 3 }, "composer reached")
     }
 
     // MARK: tie-break
@@ -68,9 +106,9 @@ final class TreeWalkTests: XCTestCase {
     /// window(0) → channel pane(1) → [search 7, channel form(8) → [text 2, send 3]];
     ///              thread form(4) → [text 5, send 6]
     let parent: [Int?] = [nil, 0, 8, 8, 0, 4, 4, 1, 1]
-    let inputs = [false, false, true, false, false, true, false, true, false]
-    func tie(_ focused: Int?, _ labels: [String] = ["Send message", "Send message"]) -> Int? {
-        TreeWalk.breakTie(labels: labels, nodes: [3, 6], focused: focused, parent: parent, isTextInput: inputs)
+    let forms = [false, false, false, false, true, false, false, false, true]
+    func tie(_ focused: Int?, _ labels: [String] = ["Send message", "Send message"], forms: [Bool]? = nil) -> Int? {
+        TreeWalk.breakTie(labels: labels, nodes: [3, 6], focused: focused, parent: parent, isForm: forms ?? self.forms)
     }
 
     func testIdenticalControlsResolveToTheFocusedComposer() {
@@ -78,48 +116,16 @@ final class TreeWalkTests: XCTestCase {
         XCTAssertEqual(tie(2), 3)
     }
 
-    func testNoTieBreakOutsideAComposer() {
+    func testNoTieBreakWithoutAFormHoldingFocusAndOneCandidate() {
         XCTAssertNil(tie(nil))
         XCTAssertNil(tie(5, ["Bat", "Hat"]))
         XCTAssertNil(tie(0), "focus on the window")
-        // Focus in the channel's search box: it shares the channel pane with
-        // the channel Send, but that pane holds two text boxes.
-        XCTAssertNil(tie(7))
+        XCTAssertNil(tie(7), "focus in search: shares only the pane, not a form")
+        // Adversarial #48 round 2: the composer's form and text box are
+        // missing from the snapshot (truncated); search is the pane's only
+        // input. Still no evidence, still ambiguous.
+        XCTAssertNil(tie(7, forms: [Bool](repeating: false, count: 9)))
+        XCTAssertNil(tie(5, forms: [Bool](repeating: false, count: 9)), "no forms at all")
     }
 
-    // MARK: probe budget on wide lists
-
-    func testWideHistoryIsSearchedNotScanned() {
-        var t = Tree()
-        let n = 50_000
-        t.kids[0] = [1, 2]                      // history list, then composer
-        t.frames[1] = AXRect(x: 0, y: 0, width: 1000, height: 700)
-        var hist: [Int] = []
-        for i in 0..<n {                         // only the last 20 are on screen
-            let id = 10 + i
-            hist.append(id)
-            t.frames[id] = AXRect(x: 0, y: 700 - Double(n - i) * 35, width: 1000, height: 30)
-        }
-        t.kids[1] = hist
-        t.frames[2] = AXRect(x: 0, y: 720, width: 1000, height: 60)
-        t.kids[2] = [3]
-        t.frames[3] = AXRect(x: 950, y: 740, width: 32, height: 32)
-        var probes = 0
-        let w = TreeWalk.walk(root: 0, children: { t.kids[$0] ?? [] }, frame: { probes += 1; return t.frames[$0] },
-                              window: AXRect(x: 0, y: 0, width: 1000, height: 800), maxNodes: 4_000, maxDepth: 60)
-        let ids = Set(w.visits.map(\.element))
-        XCTAssertTrue(ids.contains(3), "composer Send reached")
-        XCTAssertTrue(ids.contains(10 + n - 1), "newest reply reached")
-        XCTAssertLessThan(probes, 100, "binary search, not 50,000 frame reads")
-    }
-
-    func testFrameReadsNeverExceedTheNodeBudget() {
-        var t = Tree()                           // unordered wide list: no search, so a bounded scan
-        t.kids[0] = Array(1...20_000)
-        for i in 1...20_000 { t.frames[i] = AXRect(x: 0, y: i % 2 == 0 ? -500 : 100, width: 10, height: 10) }
-        var probes = 0
-        _ = TreeWalk.walk(root: 0, children: { t.kids[$0] ?? [] }, frame: { probes += 1; return t.frames[$0] },
-                          window: AXRect(x: 0, y: 0, width: 1000, height: 800), maxNodes: 4_000, maxDepth: 60)
-        XCTAssertLessThanOrEqual(probes, 4_000)
-    }
 }

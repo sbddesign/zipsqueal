@@ -115,6 +115,8 @@ struct AXNode: @unchecked Sendable {
     let parent: Int?
 
     var pressable: Bool { actions.contains(kAXPressAction) }
+    /// A form: native AXForm, or a web <form> (WebKit: AXGroup, AXLandmarkForm).
+    var isForm: Bool { role == "AXForm" || subrole == "AXLandmarkForm" }
     var isTextInput: Bool {
         textInputRoles.contains(role) || subrole == "AXSearchField"
     }

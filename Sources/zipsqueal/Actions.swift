@@ -350,7 +350,7 @@ enum Actions {
             let nodeIdx = s.clickTargetIndices
             if let best = TreeWalk.breakTie(labels: tied.map(\.label), nodes: tied.map { nodeIdx[$0.payload] },
                                             focused: s.focusedIndex, parent: s.nodes.map(\.parent),
-                                            isTextInput: s.nodes.map(\.isTextInput)),
+                                            isForm: s.nodes.map(\.isForm)),
                let p = tied.first(where: { nodeIdx[$0.payload] == best })?.payload {
                 pick = p
                 r.method = "nearest to focus of \(tied.count); "

@@ -21,11 +21,14 @@ public enum TreeWalk {
     ///   still hold visible children).
     /// - Returns: the visits (parents always before their children) and
     ///   whether a limit cut the walk short.
-    /// Children lists longer than this are searched, not scanned: a chat
-    /// history is ordered top to bottom, so a binary search on y finds the
-    /// visible run in O(log n) frame reads.
-    public static let scanLimit = 32
-
+    /// A budget of `maxNodes` units pays for every visit and every frame
+    /// read. Each node probes its children's frames, sets aside the ones
+    /// wholly outside the window, and shares what's left of its budget
+    /// among the on-screen ones in turn (each gets an equal part of what
+    /// remains; what a child doesn't use passes to the next). So no pane
+    /// can spend another pane's share. Whatever a node couldn't reach (set
+    /// aside, or past its share) is walked afterwards, in the order met,
+    /// with the budget still left.
     public static func walk<Element>(
         root: Element,
         children: (Element) -> [Element],
@@ -35,123 +38,85 @@ public enum TreeWalk {
         maxDepth: Int
     ) -> (visits: [Visit<Element>], truncated: Bool) {
         var visits: [Visit<Element>] = []
-        var deferred: [(Element, Int, Int?)] = []
+        var later: [(Element, Int, Int)] = []   // (element, depth, parent index)
         var truncated = false
-        // Frame reads are AX round trips too: bounded like visits.
-        var probesLeft = maxNodes
 
-        func probe(_ e: Element) -> AXRect? {
-            guard probesLeft > 0 else { return nil }
-            probesLeft -= 1
-            return frame(e)
-        }
         func offscreen(_ f: AXRect?) -> Bool {
             guard let window, let f, !f.isEmpty else { return false }
             return f.intersection(window) == nil
         }
 
-        /// Which children to set aside. Short lists are scanned; long ones
-        /// are binary-searched for the run that overlaps the window
-        /// vertically. A missing frame, or a list that isn't ordered top to
-        /// bottom, falls back to a scan (still bounded by `probesLeft`).
-        func setAside(_ kids: [Element]) -> [Bool] {
-            guard let window else { return kids.map { _ in false } }
-            if kids.count > scanLimit {
-                var cache: [Int: AXRect] = [:]
-                var ok = true
-                func f(_ i: Int) -> AXRect? {
-                    if let c = cache[i] { return c }
-                    guard let r = probe(kids[i]), !r.isEmpty else { ok = false; return nil }
-                    cache[i] = r
-                    return r
-                }
-                func lowerBound(_ pred: (AXRect) -> Bool) -> Int {
-                    var lo = 0, hi = kids.count
-                    while lo < hi, ok {
-                        let mid = (lo + hi) / 2
-                        guard let r = f(mid) else { break }
-                        if pred(r) { hi = mid } else { lo = mid + 1 }
-                    }
-                    return lo
-                }
-                let first = lowerBound { $0.maxY > window.y }
-                let end = lowerBound { $0.y >= window.maxY }
-                // Every frame read must agree with the split; if one doesn't,
-                // the list isn't ordered top to bottom: scan instead.
-                let consistent = cache.allSatisfy { i, r in
-                    i < first ? r.maxY <= window.y : i >= end ? r.y >= window.maxY : true
-                }
-                if ok, first <= end, consistent {
-                    return kids.indices.map { $0 < first || $0 >= end }
-                }
-            }
-            return kids.map { offscreen(probe($0)) }
-        }
-
-        func visit(_ e: Element, _ depth: Int, _ parent: Int?, deferring: Bool) {
-            if visits.count >= maxNodes || depth > maxDepth { truncated = true; return }
+        /// Visits `e` and its on-screen descendants within `budget`; returns
+        /// the units spent.
+        func fair(_ e: Element, _ depth: Int, _ parent: Int?, budget: Int) -> Int {
+            guard budget > 0, depth <= maxDepth else { truncated = true; return 0 }
             let me = visits.count
             visits.append(Visit(element: e, depth: depth, parent: parent))
+            var spent = 1
             let kids = children(e)
-            let aside = deferring ? setAside(kids) : kids.map { _ in false }
-            for (k, kid) in kids.enumerated() {
-                if visits.count >= maxNodes { truncated = true; return }
-                if aside[k] {
-                    deferred.append((kid, depth + 1, me))
-                } else {
-                    visit(kid, depth + 1, me, deferring: deferring)
-                }
+            // Probe from both ends towards the middle: a list scrolled to its
+            // end (a chat) shows its last children, one at its start its
+            // first, and neither is assumed. Stop while there is still one
+            // unit per on-screen child found, so each can at least be visited.
+            var visible = [Bool](repeating: false, count: kids.count)
+            var found = 0
+            var lo = 0, hi = kids.count - 1, fromStart = true
+            while lo <= hi, budget - spent > found + 1 {
+                let k = fromStart ? lo : hi
+                if fromStart { lo += 1 } else { hi -= 1 }
+                fromStart.toggle()
+                spent += 1
+                if window == nil || !offscreen(frame(kids[k])) { visible[k] = true; found += 1 }
             }
+            let shown = kids.indices.filter { visible[$0] }
+            var walked = [Bool](repeating: false, count: kids.count)
+            for (n, k) in shown.enumerated() {
+                let left = budget - spent
+                guard left > 0 else { break }
+                let share = (left + shown.count - n - 1) / (shown.count - n)
+                spent += fair(kids[k], depth + 1, me, budget: share)
+                walked[k] = true
+            }
+            // Everything not walked here (off screen, unprobed, or past the
+            // budget) comes later, in tree order.
+            for k in kids.indices where !walked[k] { later.append((kids[k], depth + 1, me)) }
+            return spent
         }
 
-        visit(root, 0, nil, deferring: true)
-        // Set-aside subtrees, in the order they were met. Nothing in them is
-        // on screen, so they aren't split further.
-        for (e, depth, parent) in deferred {
-            if visits.count >= maxNodes { truncated = true; break }
-            visit(e, depth, parent, deferring: false)
+        let used = fair(root, 0, nil, budget: maxNodes)
+        var left = maxNodes - used
+        // Then the rest, in the order met: plain depth-first, no frame reads.
+        func plain(_ e: Element, _ depth: Int, _ parent: Int) {
+            guard left > 0, depth <= maxDepth else { truncated = true; return }
+            let me = visits.count
+            visits.append(Visit(element: e, depth: depth, parent: parent))
+            left -= 1
+            for kid in children(e) { plain(kid, depth + 1, me); if left <= 0 { truncated = true; return } }
+        }
+        for (e, depth, parent) in later {
+            if left <= 0 { truncated = true; break }
+            plain(e, depth, parent)
         }
         return (visits, truncated)
     }
 
     /// For an ambiguous click or select: of `candidates` (node indices),
-    /// the one in the same composer as the focused text box, or nil. In Buzz
-    /// two "Send message" buttons (channel and thread composer) tie on their
-    /// label. The winner is the candidate whose lowest common ancestor with
-    /// focus is deepest, and only when that ancestor is a composer-sized
-    /// group: it holds no text box but the focused one and none of the other
-    /// candidates. Focus in a search box beside a composer shares only the
-    /// whole pane (which holds two text boxes), so it stays ambiguous.
-    public static func nearestToFocus(_ candidates: [Int], focused: Int?, parent: [Int?], isTextInput: [Bool]) -> Int? {
-        guard let focused, candidates.count > 1, isTextInput[focused] else { return nil }
-        func ancestors(_ i: Int) -> [Int] {
-            var out: [Int] = [], cur: Int? = i
-            while let c = cur { out.append(c); cur = parent[c] }
-            return out.reversed() // root first
+    /// the one that shares a form with the focused element, or nil. Only
+    /// positive evidence counts: an ancestor that is a form (`AXForm`, or a
+    /// web form, which WebKit exposes as AXGroup / AXLandmarkForm) holding
+    /// the focused element and exactly one candidate. Buzz's composers are
+    /// forms ("Send a message to …", "Reply to thread"), so focus in one
+    /// picks its own Send; focus anywhere else leaves the tie in place.
+    public static func breakTie(labels: [String], nodes: [Int], focused: Int?, parent: [Int?], isForm: [Bool]) -> Int? {
+        guard Set(labels.map { Normalize.words($0) }).count == 1, let focused, nodes.count > 1 else { return nil }
+        func ancestors(_ i: Int) -> Set<Int> {
+            var out = Set<Int>(), cur = parent[i]
+            while let c = cur { out.insert(c); cur = parent[c] }
+            return out
         }
-        let f = ancestors(focused)
-        let lca = candidates.map { c -> Int in
-            let a = ancestors(c)
-            var n = 0
-            while n < a.count, n < f.count, a[n] == f[n] { n += 1 }
-            return f[n - 1]
-        }
-        let depth = lca.map { f.firstIndex(of: $0)! }
-        guard let best = depth.max(), depth.filter({ $0 == best }).count == 1 else { return nil }
-        let k = depth.firstIndex(of: best)!
-        let group = lca[k]
-        func inside(_ i: Int) -> Bool { ancestors(i).contains(group) }
-        let inputs = isTextInput.indices.filter { isTextInput[$0] && inside($0) }
-        guard inputs == [focused], candidates.filter(inside) == [candidates[k]] else { return nil }
-        return candidates[k]
-    }
-
-    /// The tie-break for an ambiguous match, by node index. Only identical
-    /// controls are broken: every tied label must read the same (two "Send
-    /// message" buttons), never two different words that sound alike.
-    public static func breakTie(labels: [String], nodes: [Int], focused: Int?, parent: [Int?], isTextInput: [Bool]) -> Int? {
-        let words = Set(labels.map { Normalize.words($0) })
-        guard words.count == 1 else { return nil }
-        return nearestToFocus(nodes, focused: focused, parent: parent, isTextInput: isTextInput)
+        let forms = ancestors(focused).filter { isForm[$0] }
+        guard !forms.isEmpty else { return nil }
+        let sharing = nodes.filter { !ancestors($0).isDisjoint(with: forms) }
+        return sharing.count == 1 ? sharing[0] : nil
     }
 }
