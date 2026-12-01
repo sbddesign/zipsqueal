@@ -64,3 +64,31 @@ final class CalibrationTests: XCTestCase {
         XCTAssertEqual(Calibration.percentile([], 0.5), 0)
     }
 }
+
+final class CalibrationDisplayTests: XCTestCase {
+    let script = Calibration.script()
+
+    func testBannerSaysWhatToDo() {
+        let b = CalibrationDisplay.banner(script[1], index: 1, of: 5)
+        XCTAssertTrue(b.contains("PART 2 OF 5: TYPING"))
+        XCTAssertTrue(b.contains("2:00"))
+        XCTAssertTrue(b.contains("Don't speak"))
+    }
+
+    func testSuggestionsRotateOnlyInCommands() {
+        XCTAssertEqual(CalibrationDisplay.suggestion(phase: "commands", elapsed: 0), "next")
+        XCTAssertEqual(CalibrationDisplay.suggestion(phase: "commands", elapsed: 4), "next")
+        XCTAssertEqual(CalibrationDisplay.suggestion(phase: "commands", elapsed: 5), "select issues")
+        XCTAssertEqual(CalibrationDisplay.suggestion(phase: "commands", elapsed: 5 * 12), "next", "wraps")
+        XCTAssertNil(CalibrationDisplay.suggestion(phase: "typing", elapsed: 5))
+    }
+
+    func testStatusLine() {
+        let s = CalibrationDisplay.status(script[0], elapsed: 18, voice: 0.97, passes: true)
+        XCTAssertTrue(s.contains("COMMANDS  1:42 left"), s)
+        XCTAssertTrue(s.contains("say: \u{201C}previous\u{201D}"), s)
+        XCTAssertTrue(s.hasSuffix(" heard"), s)
+        let q = CalibrationDisplay.status(script[3], elapsed: 120, voice: nil, passes: nil)
+        XCTAssertTrue(q.contains("SILENCE  0:00 left  ·  stay quiet"), q)
+    }
+}

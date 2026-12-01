@@ -22,12 +22,13 @@ usage:
       front, runs each ;-separated command as if spoken (same code as the
       menu app, keys included), prints each result, then gives the front
       back to the app that had it.
-  zipsqueal vad-calibrate [--minutes 10] [--threshold 0.5] [--file <audio-file>]
+  zipsqueal vad-calibrate [--minutes 10] [--threshold 0.5] [--file <audio-file>] [--verbose]
       Guided mic run for the voice detector: prompts you through speaking,
       typing, dictating, silence and your usual background, scores every
       second, and summarizes how voiceThreshold would treat each part.
       Saves only the scores (~/Library/Logs/zipsqueal/vad-calibration-*.jsonl),
-      never audio. --file scores a recording instead of the mic.
+      never audio. --file scores a recording instead of the mic. --verbose
+      prints every second's scores instead of one live status line.
   zipsqueal session-sim <audio-file> [--chunk-ms 100]
       Run a recording through the hands-free pipeline as if it were the mic
       (voice detector, pauses, whisper, hold-and-merge) and print what each
@@ -99,6 +100,7 @@ case "vad-calibrate":
     if let m = takeValue("--minutes") { guard let v = Double(m), v > 0, v <= 60 else { fail("--minutes must be 0-60") }; o.minutes = v }
     if let t = takeValue("--threshold") { guard let v = Double(t), (0...1).contains(v) else { fail("--threshold must be 0-1") }; o.threshold = v }
     o.file = takeValue("--file")
+    o.verbose = takeFlag("--verbose")
     guard args.isEmpty else { fail("unknown arguments: \(args)\n\n\(usage)") }
     exit(Calibrate.run(o))
 
