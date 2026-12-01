@@ -126,3 +126,81 @@ public enum Calibration {
 
     static func fmt(_ x: Float) -> String { String(format: "%.2f", x) }
 }
+
+/// What `vad-calibrate` shows while it runs (#44): a banner when each part
+/// starts, and one status line that updates in place, so the instruction
+/// never scrolls away. Display only; scoring is unchanged.
+public enum CalibrationDisplay {
+    /// Rotated through in the commands part, one every `suggestionSeconds`.
+    public static let suggestions = [
+        "next", "select issues", "click send", "previous", "show numbers", "pick twelve",
+        "activate", "next three", "switch to Brave", "unfocus", "show history", "escape",
+    ]
+    public static let suggestionSeconds = 5
+
+    /// What to do, in one line, for each part.
+    static let doThis: [String: String] = [
+        "commands": "SAY COMMANDS, one at a time, with a pause between",
+        "typing": "TYPE on the keyboard. Don't speak",
+        "dictation": "SPEAK full sentences, like dictating a message",
+        "silence": "STAY QUIET. Breathing and shifting are fine",
+        "room": "LET YOUR USUAL BACKGROUND PLAY (music, fan). Don't speak",
+    ]
+
+    public static func banner(_ p: Calibration.Phase, index: Int, of count: Int) -> String {
+        let what = doThis[p.name] ?? p.instruction
+        let line = String(repeating: "━", count: 64)
+        return """
+
+        \(line)
+          PART \(index + 1) OF \(count): \(p.name.uppercased())  ·  \(clock(p.seconds))
+          \(what)
+          \(p.instruction)
+        \(line)
+        """
+    }
+
+    /// The phrase to suggest `elapsed` seconds into the commands part; nil
+    /// in other parts.
+    public static func suggestion(phase: String, elapsed: Int) -> String? {
+        guard phase == "commands" else { return nil }
+        return suggestions[(elapsed / suggestionSeconds) % suggestions.count]
+    }
+
+    /// The live line: part, time left, what to do now, and the last second's score.
+    public static func status(_ p: Calibration.Phase, elapsed: Int, voice: Float?, passes: Bool?) -> String {
+        let left = max(0, p.seconds - elapsed)
+        var s = "  \(p.name.uppercased())  \(clock(left)) left"
+        if let say = suggestion(phase: p.name, elapsed: elapsed) {
+            s += "  ·  say: \u{201C}\(say)\u{201D}"
+        } else if let short = doThis[p.name]?.components(separatedBy: ".").first {
+            s += "  ·  \(short.lowercased())"
+        }
+        if let voice {
+            let bar = String(repeating: "█", count: Int((voice * 10).rounded())).padding(toLength: 10, withPad: "·", startingAt: 0)
+            s += "  ·  voice \(bar)\(passes == true ? " heard" : "")"
+        }
+        return s
+    }
+
+    public enum Output: Equatable, Sendable {
+        /// One status line rewritten in place.
+        case liveLine
+        /// Every second's scores as a row (piped, logged, or --verbose).
+        case rows
+    }
+
+    /// The live line needs a terminal; anything else gets the per-second rows,
+    /// mic or file alike (#45 review).
+    public static func output(verbose: Bool, stdoutIsTerminal: Bool) -> Output {
+        !verbose && stdoutIsTerminal ? .liveLine : .rows
+    }
+
+    /// `line` cut to fit `columns` without wrapping (one column spare for the
+    /// cursor). Unknown width (0) leaves it whole.
+    public static func fit(_ line: String, columns: Int) -> String {
+        columns > 0 ? String(line.prefix(max(1, columns - 1))) : line
+    }
+
+    public static func clock(_ seconds: Int) -> String { String(format: "%d:%02d", seconds / 60, seconds % 60) }
+}

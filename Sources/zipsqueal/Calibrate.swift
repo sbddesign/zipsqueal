@@ -12,6 +12,8 @@ enum Calibrate {
         var minutes = 10.0
         var file: String?      // score a recording instead of the mic
         var threshold: Double?
+        /// Print every second's scores (the old output) instead of one live line.
+        var verbose = false
     }
 
     static func run(_ o: Options) -> Int32 {
@@ -86,21 +88,46 @@ enum Calibrate {
             }
             stopMic = { _ = rec.stop() }
             print("""
-            Voice detector calibration: \(total / 60) min \(total % 60) s, \(phases.count) parts. Follow each prompt.
+            Voice detector calibration: \(total / 60) min \(total % 60) s in \(phases.count) parts.
+            Each part starts with a banner and a beep, and says what to do. Just do that
+            until the next banner: there's nothing else to read along the way.
             Nothing is recorded to disk: each second is scored and dropped. Scores go to
             \(logURL.path)
             Press Ctrl-C to stop early (scores so far are kept).
-
             """)
         }
 
         var rows: [Calibration.Second] = []
         var t = 0
         let sr = Int(Recorder.sampleRate)
-        for ph in phases {
-            print("\n▶ \(ph.name.uppercased()) (\(ph.seconds) s): \(ph.instruction)")
-            if o.file == nil { NSSound.beep() }
-            for _ in 0..<ph.seconds {
+        let live = o.file == nil
+        // One status line rewritten in place (\r), unless --verbose or not a terminal.
+        let inPlace = CalibrationDisplay.output(verbose: o.verbose, stdoutIsTerminal: isatty(STDOUT_FILENO) == 1) == .liveLine
+        // A wrapped line can't be rewritten in place: cut it to the width the
+        // terminal has right now (it may be resized mid-run).
+        func columns() -> Int {
+            var ws = winsize()
+            return ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 ? Int(ws.ws_col) : 0
+        }
+        func status(_ line: String) {
+            if inPlace { print("\r\u{1B}[2K" + CalibrationDisplay.fit(line, columns: columns()), terminator: ""); fflush(stdout) }
+        }
+        for (pi, ph) in phases.enumerated() {
+            if inPlace { print("") } // end the previous part's status line
+            print(CalibrationDisplay.banner(ph, index: pi, of: phases.count))
+            if live {
+                // A short countdown, then a beep: the part's first scored second
+                // starts after it. Audio heard during the countdown is dropped.
+                for n in stride(from: 3, through: 1, by: -1) {
+                    status("  Starting in \(n)…")
+                    if !inPlace { print("  Starting in \(n)…") }
+                    Thread.sleep(forTimeInterval: 1)
+                }
+                _ = next(Int.max)
+                NSSound.beep()
+            }
+            status(CalibrationDisplay.status(ph, elapsed: 0, voice: nil, passes: nil))
+            for elapsed in 0..<ph.seconds {
                 var chunk: [Float] = []
                 let deadline = Date().addingTimeInterval(o.file == nil ? 3 : 0)
                 repeat {
@@ -122,13 +149,20 @@ enum Calibrate {
                     fputs("\nvad-calibrate: writing \(logURL.path) failed: \(writeError). Stopped; free some space and run it again.\n", stderr)
                     return 1
                 }
-                let bar = String(repeating: "█", count: Int((voice * 20).rounded())).padding(toLength: 20, withPad: "·", startingAt: 0)
-                print(String(format: "  %d:%02d  voice %.2f %@  rms %.4f%@", t / 60, t % 60, voice, bar, row.peakRMS,
-                             row.passes ? "  ← would pass" : ""))
+                if inPlace {
+                    status(CalibrationDisplay.status(ph, elapsed: elapsed + 1, voice: voice, passes: row.passes))
+                } else {
+                    let bar = String(repeating: "█", count: Int((voice * 20).rounded())).padding(toLength: 20, withPad: "·", startingAt: 0)
+                    print(String(format: "  %d:%02d  voice %.2f %@  rms %.4f%@", t / 60, t % 60, voice, bar, row.peakRMS,
+                                 row.passes ? "  ← would pass" : ""))
+                }
                 t += 1
             }
         }
         stopMic?()
+        if inPlace { print("") }
+        if live { NSSound.beep() }
+        print("\nDone. Paste everything from \"Summary\" down into the thread.")
 
         let summary = Calibration.summarize(rows, phases: phases, threshold: threshold)
         print("\nSummary at voiceThreshold \(threshold) (per second; p50/p90/max voice, median rms; passing = the push-to-talk gate, voice-only = the detector alone):")
