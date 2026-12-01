@@ -183,5 +183,24 @@ public enum CalibrationDisplay {
         return s
     }
 
+    public enum Output: Equatable, Sendable {
+        /// One status line rewritten in place.
+        case liveLine
+        /// Every second's scores as a row (piped, logged, or --verbose).
+        case rows
+    }
+
+    /// The live line needs a terminal; anything else gets the per-second rows,
+    /// mic or file alike (#45 review).
+    public static func output(verbose: Bool, stdoutIsTerminal: Bool) -> Output {
+        !verbose && stdoutIsTerminal ? .liveLine : .rows
+    }
+
+    /// `line` cut to fit `columns` without wrapping (one column spare for the
+    /// cursor). Unknown width (0) leaves it whole.
+    public static func fit(_ line: String, columns: Int) -> String {
+        columns > 0 ? String(line.prefix(max(1, columns - 1))) : line
+    }
+
     public static func clock(_ seconds: Int) -> String { String(format: "%d:%02d", seconds / 60, seconds % 60) }
 }

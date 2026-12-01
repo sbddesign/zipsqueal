@@ -83,6 +83,21 @@ final class CalibrationDisplayTests: XCTestCase {
         XCTAssertNil(CalibrationDisplay.suggestion(phase: "typing", elapsed: 5))
     }
 
+    // #45 review: piped or logged runs, mic or file, get every second's row.
+    func testOutputModeChoice() {
+        XCTAssertEqual(CalibrationDisplay.output(verbose: false, stdoutIsTerminal: true), .liveLine)
+        XCTAssertEqual(CalibrationDisplay.output(verbose: false, stdoutIsTerminal: false), .rows, "| tee")
+        XCTAssertEqual(CalibrationDisplay.output(verbose: true, stdoutIsTerminal: true), .rows)
+    }
+
+    func testFitHonoursAnyWidth() {
+        let line = String(repeating: "x", count: 100)
+        XCTAssertEqual(CalibrationDisplay.fit(line, columns: 40).count, 39)
+        XCTAssertEqual(CalibrationDisplay.fit(line, columns: 12).count, 11, "narrow terminals are honoured")
+        XCTAssertEqual(CalibrationDisplay.fit(line, columns: 1).count, 1)
+        XCTAssertEqual(CalibrationDisplay.fit(line, columns: 0), line, "unknown width")
+    }
+
     func testStatusLine() {
         let s = CalibrationDisplay.status(script[0], elapsed: 18, voice: 0.97, passes: true)
         XCTAssertTrue(s.contains("COMMANDS  1:42 left"), s)

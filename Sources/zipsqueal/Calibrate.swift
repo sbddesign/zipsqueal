@@ -102,12 +102,15 @@ enum Calibrate {
         let sr = Int(Recorder.sampleRate)
         let live = o.file == nil
         // One status line rewritten in place (\r), unless --verbose or not a terminal.
-        let inPlace = !o.verbose && isatty(STDOUT_FILENO) == 1
-        // A wrapped line can't be rewritten in place: cut it to the terminal width.
-        var ws = winsize()
-        let cols = ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_col > 20 ? Int(ws.ws_col) - 1 : 79
+        let inPlace = CalibrationDisplay.output(verbose: o.verbose, stdoutIsTerminal: isatty(STDOUT_FILENO) == 1) == .liveLine
+        // A wrapped line can't be rewritten in place: cut it to the width the
+        // terminal has right now (it may be resized mid-run).
+        func columns() -> Int {
+            var ws = winsize()
+            return ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 ? Int(ws.ws_col) : 0
+        }
         func status(_ line: String) {
-            if inPlace { print("\r\u{1B}[2K" + String(line.prefix(cols)), terminator: ""); fflush(stdout) }
+            if inPlace { print("\r\u{1B}[2K" + CalibrationDisplay.fit(line, columns: columns()), terminator: ""); fflush(stdout) }
         }
         for (pi, ph) in phases.enumerated() {
             if inPlace { print("") } // end the previous part's status line
@@ -148,12 +151,10 @@ enum Calibrate {
                 }
                 if inPlace {
                     status(CalibrationDisplay.status(ph, elapsed: elapsed + 1, voice: voice, passes: row.passes))
-                } else if o.verbose || o.file != nil || !live {
+                } else {
                     let bar = String(repeating: "█", count: Int((voice * 20).rounded())).padding(toLength: 20, withPad: "·", startingAt: 0)
                     print(String(format: "  %d:%02d  voice %.2f %@  rms %.4f%@", t / 60, t % 60, voice, bar, row.peakRMS,
                                  row.passes ? "  ← would pass" : ""))
-                } else if elapsed % 15 == 14 {
-                    print(CalibrationDisplay.status(ph, elapsed: elapsed + 1, voice: nil, passes: nil))
                 }
                 t += 1
             }
